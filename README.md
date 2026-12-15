@@ -80,3 +80,9 @@ A câmera dispõe de três modos de visualização:
 - Sem prévia: nenhuma imagem ou esqueleto na área da câmera; rastreamento continua.
 
 O worker de face funciona independentemente do rastreador das mãos, com resolução reduzida, apenas um frame em processamento e intervalo adaptado ao custo da inferência. A máscara é aplicada ao mesmo frame analisado, nunca a vídeo bruto ao vivo. Detecção facial não identifica pessoas, não salva imagens e não envia frames ao servidor. Detecção pode falhar em rostos parcialmente ocultos ou múltiplas pessoas; somente o modo Somente mãos garante que nenhum pixel da câmera apareça. Testes de sintaxe e integração estática foram realizados; validação visual e benchmark em dispositivo físico continuam pendentes.
+
+## Acompanhamento automático de duas mãos
+
+O modo padrão Seguir mãos ativa dois rastreios e dois cubos independentes: azul para a mão esquerda, laranja para a direita, conforme a lateralidade retornada pelo MediaPipe. O centro da palma é a âncora, independentemente do gesto. Cada cubo mantém seu vínculo mesmo com a alteração da ordem dos resultados; a posição serve como fallback quando a lateralidade não está disponível. Pequenas perdas mantêm a última posição, com escala reduzida durante a recuperação; perdas prolongadas ocultam o cubo. Ao retornar, o cubo reaparece automaticamente, sem pinça. Mover acompanha a palma; Girar também reproduz a orientação relativa do pulso; Escala também ajusta o tamanho pela distância aparente da mão. Profundidade continua opcional e estimada. A opção Agarrar cubo preserva a interação anterior, incluindo mouse/toque. O modo Uma (rápido) continua disponível, embora o padrão agora seja Duas. A inferência continua em um único rastreador de mãos, sem um modelo por cubo.
+
+Validação: sintaxe e testes sintéticos de associação de cores, troca de ordem, cruzamento e reacquisição. Teste com câmera física ainda pendente.
