@@ -1,6 +1,6 @@
 import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=3';
-import { physicalPose } from './physical-pose.js?v=1';
+import { createPhysicalLab } from './physics-lab.js?v=4';
+import { physicalPose } from './physical-pose.js?v=2';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
 import { matchTracks, stabilize, widthFor, recognize, gestureFeatures } from './tracking.js';
