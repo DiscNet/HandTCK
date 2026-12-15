@@ -64,6 +64,18 @@ export function contactImpulse(closing,penetration,mass,dt){
  const bias=cap((penetration-.006)*3,0,.12);
  return mass*cap((Math.max(0,closing)+bias)*.6,0,18*dt);
 }
+// A small 3D grasp-assist envelope: never grab a distant object or an open hand.
+export function graspIntent(p,reported){
+ const dist=(i,j)=>p[i].distanceTo(p[j]);
+ const size=Math.max(.015,(dist(0,9)+dist(5,17))*.5);
+ const pinch=dist(4,8)/size;
+ let curled=0;
+ for(const i of [5,9,13,17]){
+  const reach=dist(i,i+3)/Math.max(.001,dist(i,i+1)+dist(i+1,i+2)+dist(i+2,i+3));
+  if(reach<.79)curled++;
+ }
+ return {pinch,curled,kind:pinch<.48||reported==='pinch'&&pinch<.68?'pinch':curled>=2||reported==='fist'&&curled>=1?'fist':'open'};
+}
 export function createPhysicalLab(T,C,scene){
  const h=LAB.cubeHalf,floorY=LAB.floorY,step=1/120,handMask=2,objectMask=1,groundMask=4;
  const mapW=LAB.mapWidth,mapD=LAB.mapDepth,halfW=mapW/2,halfD=mapD/2,top=LAB.pedestalTop,pedHalf=LAB.pedestalHalf;
@@ -133,6 +145,8 @@ export function createPhysicalLab(T,C,scene){
  const probe=new T.Mesh(new T.SphereGeometry(.095,16,12),new T.MeshStandardMaterial({color:0x8de4ff,roughness:.4}));probe.visible=false;root.add(probe);
  const fromLocal=v(),toLocal=v(),normalWorld=v(),pointWorld=v(),surfaceVelocity=v(),handVelocity=v(),relativePoint=v();
  const impulseVec=new C.Vec3(),impulsePoint=new C.Vec3();
+ const gripA=v(),gripB=v(),gripQ=new T.Quaternion(),gripTarget=new T.Quaternion();
+ let heldKind='contact',heldPinch=0,heldCurled=0;
  function disableHand(hand){
   if(!hand.wasSeen&&!hand.seen)return;
   hand.seen=false;hand.wasSeen=false;hand.id=null;hand.contacts=[];hand.stale=false;hand.sample=null;hand.confirm=0;hand.confirmSample=null;hand.projected.visible=false;
@@ -143,7 +157,7 @@ export function createPhysicalLab(T,C,scene){
   if(lock)world.removeConstraint(lock);
   lock=null;
   if(owner){for(const n of owner.nodes)n.body.collisionFilterMask=owner.seen&&!owner.stale?objectMask:0;owner.confirm=0;owner.confirmSample=null}
-  owner=null;holdLost=gripAge=0;cooldown=.18;
+  owner=null;heldKind='contact';holdLost=gripAge=0;cooldown=.24;
   if(lost){body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0)}
   else {const speed=body.velocity.length();if(speed>1.6)body.velocity.scale(1.6/speed,body.velocity);const spin=body.angularVelocity.length();if(spin>3)body.angularVelocity.scale(3/spin,body.angularVelocity)}
   label='Cubo livre';
@@ -170,7 +184,7 @@ export function createPhysicalLab(T,C,scene){
   q.setFromRotationMatrix(mat.makeBasis(x,y,z));
   const fresh=!hand.wasSeen||hand.id!==input.id;
   if(fresh&&owner===hand)release(true);
-  hand.seen=true;hand.wasSeen=true;hand.id=input.id;hand.stale=!!input.stale;hand.sample=input.sample;if(fresh){hand.confirm=0;hand.confirmSample=null}hand.center.copy(center);hand.q.copy(q);hand.width=width;
+  hand.intent=graspIntent(p,input.grip);hand.seen=true;hand.wasSeen=true;hand.id=input.id;hand.stale=!!input.stale;hand.sample=input.sample;if(fresh){hand.confirm=0;hand.confirmSample=null}hand.center.copy(center);hand.q.copy(q);hand.width=width;
   hand.projected.visible=Math.abs(center.x)<=halfW&&Math.abs(center.z)<=halfD;hand.projected.position.set(center.x,floorY+.016,center.z);
   for(const n of hand.nodes){
    n.p.copy(p[n.a]).lerp(p[n.b],n.t);
@@ -185,7 +199,7 @@ export function createPhysicalLab(T,C,scene){
   const dx=p.x-b.position.x,dy=p.y-b.position.y,dz=p.z-b.position.z;
   const dist=Math.hypot(dx,dy,dz);
   // Bounded kinematic movement prevents teleporting colliders through the cube.
-  const factor=Math.min(1/dt,9/Math.max(.0001,dist));
+  const factor=Math.min(1/dt,3.6/Math.max(.0001,dist));
   b.velocity.set(dx*factor,dy*factor,dz*factor);b.aabbNeedsUpdate=true;
  }
  // Explicit contact response for tracked fingers. The dynamic cube still uses
@@ -261,14 +275,34 @@ export function createPhysicalLab(T,C,scene){
   }
   hand.contacts=contacts;return opposingContacts(contacts,h)
  }
- function acquire(hand){
-  owner=hand;holdLost=0;gripAge=0;lastVelocity.set(0,0,0);anchorLast.copy(hand.center);
+ function assistedGrip(hand,tolerance,position=body.position,rotation=body.quaternion){
+  const intent=hand.intent;
+  if(!intent||intent.kind==='open')return false;
+  inverse.set(rotation.x,rotation.y,rotation.z,rotation.w).invert();
+  const distanceToBox=(p)=>{
+   local.copy(p).sub(position).applyQuaternion(inverse);
+   return Math.hypot(Math.max(0,Math.abs(local.x)-h),Math.max(0,Math.abs(local.y)-h),Math.max(0,Math.abs(local.z)-h));
+  };
+  if(intent.kind==='pinch'){
+   const a=hand.points[4],b=hand.points[8];
+   // Thumb/index and their connecting span must actually approach the cube.
+   const nearA=distanceToBox(a),nearB=distanceToBox(b);
+   gripA.copy(a).lerp(b,.5);
+   return nearA<=tolerance&&nearB<=tolerance&&distanceToBox(gripA)<=tolerance*.7;
+  }
+  let near=0;
+  for(const i of [4,8,12,16,20])if(distanceToBox(hand.points[i])<=tolerance)near++;
+  return near>=2&&distanceToBox(hand.center)<=tolerance+hand.width*.65;
+ }
+ function acquire(hand,kind){
+  owner=hand;heldKind=kind;heldPinch=hand.intent.pinch;heldCurled=hand.intent.curled;holdLost=0;gripAge=0;lastVelocity.set(0,0,0);anchorLast.copy(hand.center);
   hand.anchor.position.set(hand.center.x,hand.center.y,hand.center.z);hand.anchor.quaternion.set(hand.q.x,hand.q.y,hand.q.z,hand.q.w);
   hand.anchor.velocity.set(0,0,0);
+  body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0);
   inverse.copy(hand.q).invert();heldOffset.copy(body.position).sub(hand.center).applyQuaternion(inverse);
   heldRotation.copy(inverse).multiply(q.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w));
   // Preserve current object pose relative to the tracked palm: no teleport or snap to a 2D target.
-  lock=new C.LockConstraint(hand.anchor,body,{maxForce:30,collideConnected:false});world.addConstraint(lock);
+  lock=new C.LockConstraint(hand.anchor,body,{maxForce:48,collideConnected:false});world.addConstraint(lock);
   for(const n of hand.nodes)n.body.collisionFilterMask=0;
   body.wakeUp();label=hand.slot===0?'Segurando · esquerda':'Segurando · direita';
  }
@@ -288,25 +322,38 @@ export function createPhysicalLab(T,C,scene){
     // not a lagging dynamic body. This distinguishes an opening hand from rapid transport.
     expectedCenter.copy(heldOffset).applyQuaternion(owner.q).add(owner.center);
     expectedRotation.copy(owner.q).multiply(heldRotation);
-    if(scan(owner,.095,expectedCenter,expectedRotation))holdLost=0;else holdLost+=dt;
-    if(holdLost>.13&&gripAge>.13)release(false);
+    const intent=owner.intent;
+    const opening=heldKind==='pinch'?intent.pinch>Math.max(.75,heldPinch+.27):heldKind==='fist'?intent.curled===0&&intent.kind==='open':intent.kind==='open'&&!scan(owner,.12,expectedCenter,expectedRotation);
+    // Once secured, temporary landmark separation no longer breaks the grip.
+    if(opening)holdLost+=dt;else holdLost=0;
+    if(holdLost>.15&&gripAge>.15)release(false);
    }
   }
   if(!owner){
    let touching=false;
    for(const hand of hands)if(hand.seen&&!hand.stale){
-    const grip=scan(hand,.055,body.position,body.quaternion,true);touching ||= hand.contacts.length>0;
+    const opposed=scan(hand,.075,body.position,body.quaternion,false);
+    const assisted=assistedGrip(hand,cap(hand.width*.24,.065,.125));
+    const grip=opposed||assisted;
+    touching ||= hand.contacts.length>0||assisted;
     if(!grip){hand.confirm=0;hand.confirmSample=null}
     else if(hand.confirmSample!==hand.sample){hand.confirm++;hand.confirmSample=hand.sample}
-    if(grip&&hand.confirm>=2&&cooldown===0){acquire(hand);break}
+    if(grip&&hand.confirm>=2&&cooldown===0){acquire(hand,hand.intent.kind==='open'?'contact':hand.intent.kind);break}
+    if(grip&&cooldown===0)label='Preparando pegada';
    }else{hand.confirm=0;hand.confirmSample=null}
-   if(!owner)label=touching?'Contato físico':'Cubo livre';
+   if(!owner)label=hands.some(a=>a.confirm>0)&&cooldown===0?'Feche os dedos · pegada próxima':touching?'Contato físico':'Cubo livre';
   }
   acc=Math.min(acc+Math.min(dt,.06),step*6);
   while(acc>=step){
    const contacts=[];
    for(const hand of hands)if(hand.seen){
-    moveBody(hand.anchor,hand.center,step);hand.anchor.quaternion.set(hand.q.x,hand.q.y,hand.q.z,hand.q.w);hand.anchor.angularVelocity.set(0,0,0);
+    if(hand.stale){hand.anchor.velocity.set(0,0,0);hand.anchor.angularVelocity.set(0,0,0)}
+    else{
+     moveBody(hand.anchor,hand.center,step);
+     gripQ.set(hand.anchor.quaternion.x,hand.anchor.quaternion.y,hand.anchor.quaternion.z,hand.anchor.quaternion.w);
+     gripTarget.copy(hand.q);gripQ.rotateTowards(gripTarget,step*7);
+     hand.anchor.quaternion.set(gripQ.x,gripQ.y,gripQ.z,gripQ.w);hand.anchor.angularVelocity.set(0,0,0);
+    }
     moveColliders(hand,step,contacts,Math.max(1,Math.floor((acc+1e-9)/step)));
    }
    if(probeTest&&!probeTest.done){
@@ -325,7 +372,7 @@ export function createPhysicalLab(T,C,scene){
    if(spin>spinLimit)body.angularVelocity.scale(spinLimit/spin,body.angularVelocity);
    if(probeTest&&!probeTest.done){probeTest.maxX=Math.max(probeTest.maxX,body.position.x-probeTest.startX);if(probeTest.time>=1.15){probeTest.done=true;probe.visible=false}}
   }
-  if(!owner&&contactFlash>0)label='Contato físico · '+lastContactCount;
+  if(!owner&&contactFlash>0&&!hands.some(a=>a.confirm>0))label='Contato físico · '+lastContactCount;
   else if(!owner&&!hands.some(a=>a.seen&&!a.stale))label='Cubo livre · aguardando mãos';
   if(probeTest)label=probeTest.done?(probeTest.contacts&&probeTest.maxX>.055?'Teste OK · cubo deslocado':'Teste falhou · sem deslocamento'):'Testando colisão…';
 
@@ -334,7 +381,7 @@ export function createPhysicalLab(T,C,scene){
   const surface=Math.abs(body.position.x)<pedHalf&&Math.abs(body.position.z)<pedHalf&&body.position.y>top?top:floorY;
   shadow.position.set(body.position.x,surface+.008,body.position.z);marker.position.set(body.position.x,surface+.013,body.position.z);
   shadow.material.opacity=cap(.25-(body.position.y-surface)*.08,.04,.24);
-  box.material.color.setHex(owner?0xffd09b:contactFlash>0?0x9effca:0xffb35e);
+  box.material.color.setHex(owner?0xffd09b:hands.some(a=>a.confirm>0)?0x9de8ff:contactFlash>0?0x9effca:0xffb35e);
   if(debugEnabled){let i=0;for(const hand of hands)if(hand.seen&&!hand.stale)for(const n of hand.nodes){debugMat.compose(local.set(n.body.position.x,n.body.position.y,n.body.position.z),debugQ,debugScale.setScalar(n.radius));debugMesh.setMatrixAt(i++,debugMat)}debugMesh.count=i;debugMesh.instanceMatrix.needsUpdate=true}
   return label;
  }
