@@ -1,9 +1,9 @@
 import { makeAnatomy } from './anatomy.js?v=3';
-import { createPhysicalLab } from './physics-lab.js?v=15';
-import { LAB, physicalPose, depthSignal, labWorkspace } from './physical-pose.js?v=8';
+import { createPhysicalLab } from './physics-lab.js?v=16';
+import { LAB, physicalPose, depthSignal, labWorkspace } from './physical-pose.js?v=9';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js?v=2';
-import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth, smoothPhysicalPose, writePhysicalPose } from './tracking.js?v=4';
+import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth, smoothPhysicalPose, writePhysicalPose } from './tracking.js?v=5';
 const $ = (id) => document.getElementById(id),
   stage = $('stage'),
   video = $('video'),
@@ -1808,7 +1808,7 @@ async function captureFrame(token) {
           : await createImageBitmap(video, {
               resizeWidth: width,
               resizeHeight: height,
-              resizeQuality: quality === 'high' ? 'medium' : 'low',
+              resizeQuality: quality === 'fast' ? 'low' : 'medium',
             });
       if (token !== generation || w !== worker || !running) {
         bitmap.close();
