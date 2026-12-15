@@ -1,6 +1,6 @@
 // Rigid-body laboratory. Hand collider poses are driven by the rendered joint positions,
 // not by a screen cursor, gesture label, or the old pinch interaction.
-import { LAB } from './physical-pose.js?v=2';
+import { LAB } from './physical-pose.js?v=3';
 const cap=(x,a,b)=>Math.max(a,Math.min(b,x));
 const digits=[1,5,9,13,17];
 export function contactOnBox(x,y,z,h,r,tolerance){
@@ -31,7 +31,8 @@ export function opposingContacts(contacts,h){
 export function createPhysicalLab(T,C,scene){
  const h=.32,floorY=LAB.floorY,mapSize=8,step=1/90,handMask=2,objectMask=1,groundMask=4;
  const world=new C.World({gravity:new C.Vec3(0,-9.2,0),allowSleep:false});
- world.solver.iterations=14;world.solver.tolerance=.001;
+ world.broadphase=new C.SAPBroadphase(world);
+ world.solver.iterations=12;world.solver.tolerance=.001;
  world.defaultContactMaterial.friction=.78;world.defaultContactMaterial.restitution=.12;
  const root=new T.Group();root.visible=false;scene.add(root);
  const box=new T.Mesh(new T.BoxGeometry(h*2,h*2,h*2),new T.MeshStandardMaterial({color:0xffb35e,roughness:.36,metalness:.12}));
@@ -62,19 +63,19 @@ export function createPhysicalLab(T,C,scene){
   });
   const projected=new T.Mesh(new T.RingGeometry(.115,.15,24),new T.MeshBasicMaterial({color:slot?0xff9459:0x80acff,transparent:true,opacity:.72,side:T.DoubleSide,depthWrite:false}));
   projected.rotation.x=-Math.PI/2;projected.visible=false;root.add(projected);
-  return {slot,id:null,seen:false,wasSeen:false,nodes,anchor,center:v(),q:new T.Quaternion(),width:0,contacts:[],projected};
+  return {slot,id:null,seen:false,wasSeen:false,nodes,anchor,center:v(),q:new T.Quaternion(),width:0,contacts:[],projected,stale:false,sample:null,confirm:0,confirmSample:null};
  });
  let lock=null,owner=null,holdLost=0,gripAge=0,cooldown=0,acc=0,label='Cubo livre',lastVelocity=v(),anchorLast=v(),active=false;
  function disableHand(hand){
   if(!hand.wasSeen&&!hand.seen)return;
-  hand.seen=false;hand.wasSeen=false;hand.id=null;hand.contacts=[];hand.projected.visible=false;
+  hand.seen=false;hand.wasSeen=false;hand.id=null;hand.contacts=[];hand.stale=false;hand.sample=null;hand.confirm=0;hand.confirmSample=null;hand.projected.visible=false;
   for(const n of hand.nodes){n.b.collisionFilterMask=0;n.b.velocity.set(0,0,0);n.b.position.set(0,-20,0);n.b.aabbNeedsUpdate=true}
   hand.anchor.velocity.set(0,0,0);
  }
  function release(lost=false){
   if(lock)world.removeConstraint(lock);
   lock=null;
-  if(owner){for(const n of owner.nodes)n.b.collisionFilterMask=owner.seen?objectMask:0}
+  if(owner){for(const n of owner.nodes)n.b.collisionFilterMask=owner.seen&&!owner.stale?objectMask:0;owner.confirm=0;owner.confirmSample=null}
   owner=null;holdLost=gripAge=0;cooldown=.18;
   if(lost){body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0)}
   else {const speed=lastVelocity.length();if(speed>5)lastVelocity.setLength(5);body.velocity.set(lastVelocity.x,lastVelocity.y,lastVelocity.z)}
@@ -98,14 +99,14 @@ export function createPhysicalLab(T,C,scene){
   q.setFromRotationMatrix(mat.makeBasis(x,y,z));
   const fresh=!hand.wasSeen||hand.id!==input.id;
   if(fresh&&owner===hand)release(true);
-  hand.seen=true;hand.wasSeen=true;hand.id=input.id;hand.center.copy(center);hand.q.copy(q);hand.width=width;
+  hand.seen=true;hand.wasSeen=true;hand.id=input.id;hand.stale=!!input.stale;hand.sample=input.sample;if(fresh){hand.confirm=0;hand.confirmSample=null}hand.center.copy(center);hand.q.copy(q);hand.width=width;
   hand.projected.visible=true;hand.projected.position.set(center.x,floorY+.016,center.z);
   for(const n of hand.nodes){
    n.p.copy(p[n.a]).lerp(p[n.b],n.t);
    const radius=cap(n.r*width,.028,.15);
    if(Math.abs(radius-n.radius)>.008){n.radius=radius;n.shape.radius=radius;n.shape.updateBoundingSphereRadius();n.b.updateBoundingRadius();n.b.aabbNeedsUpdate=true}
    if(fresh){n.b.position.set(n.p.x,n.p.y,n.p.z);n.b.velocity.set(0,0,0);n.b.aabbNeedsUpdate=true}
-   n.b.collisionFilterMask=hand===owner?0:objectMask;
+   n.b.collisionFilterMask=hand===owner||hand.stale?0:objectMask;
   }
   if(fresh){hand.anchor.position.set(center.x,center.y,center.z);hand.anchor.quaternion.set(q.x,q.y,q.z,q.w)}
  }
@@ -144,6 +145,7 @@ export function createPhysicalLab(T,C,scene){
   cooldown=Math.max(0,cooldown-dt);
   if(owner){
    if(!owner.seen){release(true)}
+   else if(owner.stale){lastVelocity.set(0,0,0);anchorLast.copy(owner.center)}
    else{
     gripAge+=dt;
     lastVelocity.lerp(motion.copy(owner.center).sub(anchorLast).multiplyScalar(1/Math.max(.008,dt)),.5);anchorLast.copy(owner.center);
@@ -157,10 +159,12 @@ export function createPhysicalLab(T,C,scene){
   }
   if(!owner){
    let touching=false;
-   for(const hand of hands)if(hand.seen){
+   for(const hand of hands)if(hand.seen&&!hand.stale){
     const grip=scan(hand,.055);touching ||= hand.contacts.length>0;
-    if(grip&&cooldown===0){acquire(hand);break}
-   }
+    if(!grip){hand.confirm=0;hand.confirmSample=null}
+    else if(hand.confirmSample!==hand.sample){hand.confirm++;hand.confirmSample=hand.sample}
+    if(grip&&hand.confirm>=2&&cooldown===0){acquire(hand);break}
+   }else{hand.confirm=0;hand.confirmSample=null}
    if(!owner)label=touching?'Contato físico':'Cubo livre';
   }
   acc=Math.min(acc+Math.min(dt,.06),step*6);
