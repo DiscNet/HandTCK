@@ -1,6 +1,6 @@
 // Rigid-body laboratory. Hand collider poses are driven by the rendered joint positions,
 // not by a screen cursor, gesture label, or the old pinch interaction.
-import { LAB } from './physical-pose.js?v=1';
+import { LAB } from './physical-pose.js?v=2';
 const cap=(x,a,b)=>Math.max(a,Math.min(b,x));
 const digits=[1,5,9,13,17];
 export function contactOnBox(x,y,z,h,r,tolerance){
