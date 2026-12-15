@@ -1,6 +1,6 @@
 import { makeAnatomy } from './anatomy.js?v=2';
-import { createPhysicalLab } from './physics-lab.js?v=11';
-import { LAB, physicalPose, depthSignal } from './physical-pose.js?v=5';
+import { createPhysicalLab } from './physics-lab.js?v=12';
+import { LAB, physicalPose, depthSignal, labWorkspace } from './physical-pose.js?v=6';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js?v=2';
 import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth, stabilizePhysical } from './tracking.js?v=3';
@@ -211,7 +211,7 @@ function updateSceneCamera(){
  grid.visible=!physical;
  if(physical){
   // Frame the reachable work area, not the remote edges of a large empty map.
-  const aspect=Math.max(.25,cam.aspect),height=Math.max(3.65,4.22/aspect),width=height*aspect;
+  const {width,height}=labWorkspace(cam.aspect);
   labCam.left=-width/2;labCam.right=width/2;labCam.top=height/2;labCam.bottom=-height/2;
   labCam.position.set(0,2.25,7.6);labCam.lookAt(0,.12,0);
   labCam.zoom=labViewZoom;labCam.updateMatrixWorld();labCam.updateProjectionMatrix();
@@ -671,7 +671,7 @@ function buildPose(h, rig) {
     centerV = h.centerV,
     palm = Math.max(0.025, h.palm);
   if (!rig.baseline) rig.baseline = palm;
-  if(physicalSelected())return physicalPose(h,physicalReference,ratio)?.map(p=>V(...p))??null;
+  if(physicalSelected())return physicalPose(h,physicalReference,ratio,labWorkspace(cam.aspect))?.map(p=>V(...p))??null;
   const depth=$('depth').checked && mode !== 'scale' ? clamp(Math.log(palm / rig.baseline) * 1.4, -1.4, 1.6) : 0;
   const halfHeight = Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * (cam.position.z - depth);
   // Use a single camera-to-stage scale for both palm translation and local joints. Preserve proportions on narrow screens.
@@ -830,7 +830,7 @@ function renderVoxels(now, dt) {
     rig.mesh.visible = skin.group.visible = false;
     if (!enabled) continue;
     const h = tracked.find((h) => h.slot === rig.slot);
-    const active = running && h && !h.missing && rig.history.length && (!physicalSelected()||now-h.lastSeen<=Math.max(90,samplePeriod*1.35));
+    const active = running && h && !h.missing && rig.history.length && (!physicalSelected()||now-h.lastSeen<=physicalGraceMs());
     const retained = running && h && rig.history.length;
     const physicalGrace=physical&&rig.ready&&rig.lastSeen>0&&now-rig.lastSeen<=Math.max(380,Math.min(800,samplePeriod*2.5+80));
     if (!running) {
@@ -894,9 +894,8 @@ function renderPhysicalHands(){
  for(const rig of voxelHands){
   const skin=anatomy[rig.slot];skin.group.visible=false;rig.mesh.visible=false;
   if(!rig.ready||rig.alpha<.9)continue;
-  let corrected=null;
-  if(running&&!physicsFailed&&physicalLab){try{corrected=physicalLab.visualPose(rig.slot)}catch(e){console.warn('Falha na correção visual da mão',e)}}
-  const raw=rig.points;rig.points=corrected||raw;
+  const raw=rig.points;
+  // Never overwrite a live tracking pose with a collision-corrected or stale one.
   try{
    if(handModel!=='voxel'){
     skin.group.visible=true;skin.update(rig.points,true,1,false);
