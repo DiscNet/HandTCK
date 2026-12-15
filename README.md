@@ -57,3 +57,14 @@ Para verificar, compare os modos durante um movimento contínuo, com câmera ati
 ### Rastreamento de baixa latência
 
 A opção Mãos rastreadas permite escolher uma mão (padrão, mais leve) ou duas. O seletor Motor permite comparar GPU (preferencial, com fallback CPU) e CPU. A câmera solicita 30 FPS; a inferência usa somente frames novos, sem filas e com intervalo-alvo de 33 ms (40 ms em Qualidade), limitado pelo hardware. A métrica Tracking/s conta exclusivamente resultados reais; o painel distingue duração da IA e duração total por frame. A posição do cubo usa extrapolação limitada a 90 ms e interpolação visual, sem inventar detecções nem manter movimento após a perda da pinça. Não há garantia de frequência mínima sem benchmark no dispositivo.
+
+## Gestos estáveis
+
+- Pinça: distância entre polegar e indicador normalizada por largura/comprimento da palma, com verificação de profundidade e histerese de abertura/fechamento.
+- Mão fechada: flexão das articulações e alcance relativo dos quatro dedos. A mão fechada usa o centro da palma como âncora.
+- Mão aberta: libera o cubo. O seletor Agarrar com permite usar ambos os gestos ou somente um deles. Sensibilidade ajusta o limiar da pinça.
+- Pequenas oclusões durante uma manipulação congelam a transformação por 180–460 ms (adaptado à frequência de inferência). Ao recuperar a mão, a âncora é recalculada para não deslocar o cubo abruptamente. Se a perda persistir, é necessário abrir a mão para rearmar.
+- A associação por distância da palma e lateralidade reduz a troca de identidade entre mãos. O painel da câmera mostra o gesto classificado.
+- O classificador usa os landmarks existentes, sem carregar outro modelo de IA. A largura de inferência no mobile foi ligeiramente aumentada para preservar detalhes dos dedos.
+
+Validação: testes sintéticos de mão aberta, pinça, mão fechada, histerese, confirmação temporal, rejeição de falsa pinça por profundidade e soltura. Ainda é necessária validação com câmera física, diferentes ângulos, iluminação e distância.
