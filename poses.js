@@ -1,6 +1,6 @@
 // Reference poses for the interactive fitting view. Same 21 joints as a camera sample.
 export function pose(T, slot, weights, aspect, yaw, pitch, zoom) {
-  const sign = slot ? 1 : -1;
+  const sign = slot ? -1 : 1;
   const V = (x, y, z = 0) => new T.Vector3(x, y, z);
   const p = [
     V(0, -0.98),
