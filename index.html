@@ -101,7 +101,7 @@ function updateFollowers(now){
   f.seen=!!h&&!h.missing;
   setFollowStatus(f,f.seen);
   if(!f.seen){f.vel.set(0,0,0);if(!h){f.id=null;f.last=0;f.baseline=0;f.baseQ=null}continue}
-  const fresh=f.id!==h.id||!f.last||h.changed&&h.wasMissing;
+  const fresh=f.id!==h.id||!f.last;const recovered=!!h.wasMissing;if(recovered)f.vel.set(0,0,0);
   if(fresh){f.id=h.id;f.baseline=Math.max(.025,h.palm);f.baseQ=h.q.clone();f.vel.set(0,0,0);f.last=0}
   const sizeRatio=clamp(h.palm/Math.max(.025,f.baseline),.4,2.4);
   const z=$('depth').checked&&mode!=='scale'?clamp(Math.log(sizeRatio)*2.1,-2,2.1):0;
@@ -110,9 +110,9 @@ function updateFollowers(now){
   const half=1.65*s*.72,viewH=2*Math.tan(T.MathUtils.degToRad(cam.fov/2))*(cam.position.z-z),viewW=viewH*cam.aspect;
   p.x=clamp(p.x,-Math.max(.1,viewW/2-half*.55),Math.max(.1,viewW/2-half*.55));
   p.y=clamp(p.y,-Math.max(.1,viewH/2-half*.55),Math.max(.1,viewH/2-half*.55));
-  if(!fresh&&f.last){const dt=Math.max(.016,(now-f.last)/1000);const v=p.clone().sub(f.p).multiplyScalar(1/dt);if(v.length()>12)v.setLength(12);f.vel.lerp(v,.65)}
+  if(!fresh&&!recovered&&f.last){const dt=Math.max(.016,(now-f.last)/1000);const v=p.clone().sub(f.p).multiplyScalar(1/dt);if(v.length()>12)v.setLength(12);f.vel.lerp(v,.65)}
   f.p.copy(p);f.s=s;f.q.copy(mode==='rotate'?h.q.clone().multiply(f.baseQ.clone().invert()).multiply(initialQ):initialQ);
-  if(fresh){f.g.position.copy(f.p);f.g.quaternion.copy(f.q);f.alpha=0}
+  if(fresh){f.g.position.copy(f.p);f.g.quaternion.copy(f.q);f.alpha=0;f.g.scale.setScalar(0)}
   f.last=now;
  }
  status(visible.length===2?'Duas mãos detectadas':visible.length===1?'Uma mão detectada':tracked.length?'Recuperando mãos':'Buscando mãos',visible.length>0);
@@ -126,7 +126,7 @@ function renderFollowers(now,dt,k){
  $('handLegend').hidden=!enabled;
  for(const f of followers){
   if(!enabled){f.g.visible=false;continue}
-  const desired=(!running||f.seen)?1:0;
+  const desired=(!running||f.seen)?1:tracked.some(h=>h.slot===f.slot&&h.missing)?.72:0;
   f.alpha+=(desired-f.alpha)*(1-Math.exp(-dt*18));
   f.g.visible=f.alpha>.015;
   followDisplay.copy(f.p);
@@ -135,7 +135,7 @@ function renderFollowers(now,dt,k){
  }
 }
 function syncInteraction(){
- const follow=interaction==='follow';$('gripSetting').hidden=follow;$('sensitivitySetting').hidden=follow;$('handLegend').hidden=!follow;
+ const follow=interaction==='follow';$('guide').innerHTML=follow?'<div><span class="num">01</span><div><strong>Mostre as mãos</strong>Cada mão controla um cubo de sua própria cor.</div></div><div><span class="num">02</span><div><strong>Movimente</strong>Não é necessário fazer pinça ou fechar a mão.</div></div><div><span class="num">03</span><div><strong>Explore</strong>Gire o pulso ou altere a distância da câmera nas ferramentas.</div></div>':'<div><span class="num">01</span><div><strong>Localize</strong>Alinhe o cursor da mão ao cubo.</div></div><div><span class="num">02</span><div><strong>Segure</strong>Faça uma pinça ou feche a mão.</div></div><div><span class="num">03</span><div><strong>Transforme</strong>Mova, gire ou ajuste a escala. Abra para soltar.</div></div>';$('gripSetting').hidden=follow;$('sensitivitySetting').hidden=follow;$('handLegend').hidden=!follow;
  $('instructions').textContent=follow?followHints[mode]:modeHints[mode];
  if(!running)hint(follow?'Ative a câmera e mostre as mãos para movimentar os cubos.':'Arraste o cubo com o mouse ou toque. Ative a câmera para usar as mãos.');
  visualDirty=true;
@@ -222,7 +222,7 @@ function updateHands(result){
  const prev=tracked,used=new Set(),next=[];
  const candidates=entries.map(({a,i})=>({a,i,f:gestureFeatures(a,ratio),label:(result.handedness||result.handednesses)?.[i]?.[0]?.categoryName||''}));
  // Global nearest-pair assignment avoids swapped identities when the detector changes output order.
- const pairs=[];for(const c of candidates)for(const h of prev){const distance=Math.hypot((c.f.centerU-h.centerU)*ratio,c.f.centerV-h.centerV);const penalty=c.label&&h.label&&c.label!==h.label?.24:0;const limit=Math.min(.48,Math.max(.18,h.palm*1.8)+Math.min(.14,(now-h.lastSeen)*.0005));if(distance<limit)pairs.push({c,h,cost:distance+penalty})}
+ const pairs=[];for(const c of candidates)for(const h of prev){const distance=Math.hypot((c.f.centerU-h.centerU)*ratio,c.f.centerV-h.centerV);const penalty=c.label&&h.label&&c.label!==h.label?.24:0;const same=c.label&&h.label&&c.label===h.label;const limit=Math.min(.48,Math.max(.18,h.palm*1.8)+Math.min(.14,(now-h.lastSeen)*.0005));if(distance<limit||interaction==='follow'&&same&&candidates.filter(x=>x.label===c.label).length===1&&prev.filter(x=>x.label===h.label).length===1)pairs.push({c,h,cost:distance+penalty-(interaction==='follow'&&same?.28:0)})}
  pairs.sort((a,b)=>a.cost-b.cost);const assigned=new Map();for(const p of pairs)if(!assigned.has(p.c)&&!used.has(p.h)){assigned.set(p.c,p.h);used.add(p.h)}
  for(const c of candidates){
   const {a,f,label}=c,old=assigned.get(c),state=classifyGrip(f,old,now,gestureSensitivity),grip=state.grip;
