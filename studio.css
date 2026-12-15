@@ -411,7 +411,6 @@ summary {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform: scaleX(-1);
   pointer-events: none;
 }
 #video {
@@ -777,8 +776,8 @@ body.focused {
   }
 }
 
-/* Protected camera view: identical crop and mirror for both canvases. */
-.stage-camera{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1);pointer-events:none;z-index:0}
+/* Protected camera view: identical unmirrored crop for both canvases. */
+.stage-camera{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;z-index:0}
 .stage.camera-view{background:#11151d}
 .stage.camera-view:before,.stage.camera-view .render,.stage.camera-view .stage-demo{display:none}
 .stage.camera-view .stage-camera{display:block}
