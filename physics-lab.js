@@ -146,7 +146,7 @@ export function createPhysicalLab(T,C,scene){
  const fromLocal=v(),toLocal=v(),normalWorld=v(),pointWorld=v(),surfaceVelocity=v(),handVelocity=v(),relativePoint=v();
  const impulseVec=new C.Vec3(),impulsePoint=new C.Vec3();
  const gripA=v(),gripB=v(),gripQ=new T.Quaternion(),gripTarget=new T.Quaternion();
- let heldKind='contact',heldPinch=0,heldCurled=0;
+ let heldKind='contact',heldPinch=0;
  function disableHand(hand){
   if(!hand.wasSeen&&!hand.seen)return;
   hand.seen=false;hand.wasSeen=false;hand.id=null;hand.contacts=[];hand.stale=false;hand.sample=null;hand.confirm=0;hand.confirmSample=null;hand.projected.visible=false;
@@ -243,7 +243,7 @@ export function createPhysicalLab(T,C,scene){
    n.previous.copy(n.body.position);
    // Reach the actual tracked position within this frame; swept contacts prevent tunneling.
    n.next.copy(n.previous).lerp(n.p,1/remaining);
-   if(!hand.stale&&hand!==owner){const c=responseFor(n.previous,n.next,n.radius,dt);if(c)contacts.push(c)}
+   if(!hand.stale&&hand!==owner&&!(hand.confirm>0&&cooldown===0)){const c=responseFor(n.previous,n.next,n.radius,dt);if(c)contacts.push(c)}
    n.body.velocity.set((n.next.x-n.previous.x)/dt,(n.next.y-n.previous.y)/dt,(n.next.z-n.previous.z)/dt);
    n.body.position.set(n.next.x,n.next.y,n.next.z);
   }
@@ -295,7 +295,7 @@ export function createPhysicalLab(T,C,scene){
   return near>=2&&distanceToBox(hand.center)<=tolerance+hand.width*.65;
  }
  function acquire(hand,kind){
-  owner=hand;heldKind=kind;heldPinch=hand.intent.pinch;heldCurled=hand.intent.curled;holdLost=0;gripAge=0;lastVelocity.set(0,0,0);anchorLast.copy(hand.center);
+  owner=hand;heldKind=kind;heldPinch=hand.intent.pinch;holdLost=0;gripAge=0;lastVelocity.set(0,0,0);anchorLast.copy(hand.center);
   hand.anchor.position.set(hand.center.x,hand.center.y,hand.center.z);hand.anchor.quaternion.set(hand.q.x,hand.q.y,hand.q.z,hand.q.w);
   hand.anchor.velocity.set(0,0,0);
   body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0);
@@ -334,7 +334,7 @@ export function createPhysicalLab(T,C,scene){
    for(const hand of hands)if(hand.seen&&!hand.stale){
     const opposed=scan(hand,.075,body.position,body.quaternion,false);
     const assisted=assistedGrip(hand,cap(hand.width*.24,.065,.125));
-    const grip=opposed||assisted;
+    const grip=assisted||(opposed&&(hand.intent.kind!=='open'||hand.intent.curled>=1));
     touching ||= hand.contacts.length>0||assisted;
     if(!grip){hand.confirm=0;hand.confirmSample=null}
     else if(hand.confirmSample!==hand.sample){hand.confirm++;hand.confirmSample=hand.sample}
