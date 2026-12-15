@@ -175,6 +175,7 @@
               </select>
             </div>
             <p id="faceStatus" class="privacy-status">A imagem bruta não é exibida.</p>
+            <p class="privacy-status">Pontos brancos: 21 detectados. Coloridos: 47 estimados por mão.</p>
             <div class="readouts">
               <div><b id="hands">0</b><small>Mãos</small></div>
               <div><b id="fps">—</b><small>FPS visual</small></div>
@@ -206,7 +207,7 @@
                 id="smooth"
                 min="0"
                 max="100"
-                value="45"
+                value="20"
                 aria-label="Suavidade do movimento" /></label
             ><label class="setting" id="sensitivitySetting"
               >Sensibilidade
@@ -274,6 +275,6 @@
       </div>
     </main>
     <noscript><p class="noscript">Ative o JavaScript para usar a cena interativa.</p></noscript>
-    <script type="module" src="./studio.js"></script>
+    <script type="module" src="./studio.js?v=latency2"></script>
   </body>
 </html>
