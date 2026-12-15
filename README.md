@@ -94,3 +94,11 @@ O modo Seguir mãos agora usa Mãos em blocos por padrão, com alternativa Cubos
 A interpolação por timestamps usa um buffer adaptativo de 30–175 ms, interpolação entre amostras e extrapolação limitada a 75 ms. A filtragem reage mais rapidamente durante deslocamentos grandes e suaviza oscilações pequenas. Após perdas temporárias de detecção, a pose é retomada sem interpolar com amostras antigas. Cubos simples usam o mesmo princípio temporal. O atraso de interpolação é uma troca deliberada entre continuidade e latência; não aumenta a taxa real da câmera nem recupera movimentos não observados.
 
 A prévia inicial passou a Somente mãos, evitando a inferência facial adicional e qualquer imagem do rosto. Rosto oculto continua disponível. Testes sintéticos de interpolação e limite de previsão, sintaxe e referências de elementos foram executados. Validação em câmera física ainda pendente.
+
+## Modelo articulado refinado
+
+A versão atual usa 37 peças por mão: seis componentes da palma (base, quatro metacarpos e punho), 16 segmentos e 15 juntas. As peças têm chanfros leves, espessura progressiva, orientação de rolagem derivada da palma e cores distintas para falanges e articulações. A renderização mantém uma malha instanciada por mão e os 21 landmarks existentes. A projeção usa escala isotrópica para preservar proporções também em telas estreitas.
+
+O filtro One Euro opera independentemente nos 21 pontos, usando timestamps de captura enviados pelo worker. O buffer visual usa atraso adaptativo de 24–95 ms e previsão limitada a 60 ms com decaimento. A filtragem reinicia após interrupções e as perdas breves mantêm a última pose sem encolher. A câmera solicita 640×480 a 30 FPS; Auto ajusta a entrada entre 320 e 480 pixels de largura com intervalo mínimo entre ajustes, enquanto Fluido usa 320 e Qualidade até 640. O limiar de detecção passou a 0,45 e o de presença a 0,40; o de tracking permanece 0,40. Esses ajustes favorecem a recuperação de mãos pequenas, mas podem aumentar falsos positivos e o custo de inferência, dependendo do dispositivo.
+
+Validação: sintaxe dos dois scripts, testes sintéticos de resposta adaptativa a movimentos lentos/rápidos, reinicialização após intervalo, interpolação e limites/decaimento de previsão. Não foram realizados testes com câmera física nem benchmark real.
