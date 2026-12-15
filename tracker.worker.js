@@ -14,9 +14,9 @@ self.onmessage = async ({ data: m }) => {
         },
         runningMode: 'VIDEO',
         numHands: m.hands === 2 ? 2 : 1,
-        minHandDetectionConfidence: 0.45,
-        minHandPresenceConfidence: 0.4,
-        minTrackingConfidence: 0.4,
+        minHandDetectionConfidence: 0.50,
+        minHandPresenceConfidence: 0.45,
+        minTrackingConfidence: 0.50,
       };
       try {
         tracker = await HandLandmarker.createFromOptions(files, config);
