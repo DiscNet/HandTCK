@@ -98,7 +98,7 @@ export function createPhysicalLab(T,C,scene){
   });
   const projected=new T.Mesh(new T.RingGeometry(.115,.15,24),new T.MeshBasicMaterial({color:slot?0xff9459:0x80acff,transparent:true,opacity:.72,side:T.DoubleSide,depthWrite:false}));
   projected.rotation.x=-Math.PI/2;projected.visible=false;root.add(projected);
-  return {slot,id:null,seen:false,wasSeen:false,nodes,anchor,center:v(),q:new T.Quaternion(),width:0,contacts:[],projected,stale:false,sample:null,confirm:0,confirmSample:null,points:Array.from({length:21},v),visual:Array.from({length:21},v)};
+  return {slot,id:null,seen:false,wasSeen:false,nodes,anchor,center:v(),q:new T.Quaternion(),width:0,contacts:[],projected,stale:false,sample:null,confirm:0,confirmSample:null,points:Array.from({length:21},v),visual:Array.from({length:21},v),delta:Array.from({length:21},v),weight:new Float32Array(21)};
  });
  let lock=null,owner=null,holdLost=0,gripAge=0,cooldown=0,acc=0,label='Cubo livre',lastVelocity=v(),anchorLast=v(),active=false;
  function disableHand(hand){
@@ -128,7 +128,7 @@ export function createPhysicalLab(T,C,scene){
  function mapJoint(p,r){
   p.x=cap(p.x,-halfW+r,halfW-r);p.z=cap(p.z,-halfD+r,halfD-r);p.y=Math.max(floorY+r,p.y);
   // The raised platform and four rail solids share exact rigid-body extents.
-  for(let iter=0;iter<2;iter++)for(const b of staticBoxes){const d=sphereBoxCorrection([p.x-b.center[0],p.y-b.center[1],p.z-b.center[2]],b.half,r);p.x+=d[0];p.y+=d[1];p.z+=d[2]}
+  for(let iter=0;iter<2;iter++)for(const b of staticBoxes){const x=p.x-b.center[0],y=p.y-b.center[1],z=p.z-b.center[2];if(Math.abs(x)>b.half[0]+r||Math.abs(y)>b.half[1]+r||Math.abs(z)>b.half[2]+r)continue;const d=sphereBoxCorrection([x,y,z],b.half,r);p.x+=d[0];p.y+=d[1];p.z+=d[2]}
   p.x=cap(p.x,-halfW+r,halfW-r);p.z=cap(p.z,-halfD+r,halfD-r);p.y=Math.max(floorY+r,p.y);return p;
  }
  function jointRadius(j,width){return cap(width*(j===0?.20:[1,5,9,13,17].includes(j)?.16:j%4===0?.11:.14),.035,.16)}
@@ -162,11 +162,11 @@ export function createPhysicalLab(T,C,scene){
   const factor=Math.min(1/dt,9/Math.max(.0001,dist));
   b.velocity.set(dx*factor,dy*factor,dz*factor);b.aabbNeedsUpdate=true;
  }
- function scan(hand,tolerance,position=body.position,rotation=body.quaternion){
+ function scan(hand,tolerance,position=body.position,rotation=body.quaternion,actual=false){
   inverse.set(rotation.x,rotation.y,rotation.z,rotation.w).invert();
   const contacts=[];
   for(const n of hand.nodes){
-   local.copy(n.p).sub(position).applyQuaternion(inverse);
+   local.copy(actual?n.b.position:n.p).sub(position).applyQuaternion(inverse);
    const c=contactOnBox(local.x,local.y,local.z,h,n.radius,tolerance);
    if(c)contacts.push({...c,group:n.group});
   }
@@ -204,7 +204,7 @@ export function createPhysicalLab(T,C,scene){
   if(!owner){
    let touching=false;
    for(const hand of hands)if(hand.seen&&!hand.stale){
-    const grip=scan(hand,.055);touching ||= hand.contacts.length>0;
+    const grip=scan(hand,.055,body.position,body.quaternion,true);touching ||= hand.contacts.length>0;
     if(!grip){hand.confirm=0;hand.confirmSample=null}
     else if(hand.confirmSample!==hand.sample){hand.confirm++;hand.confirmSample=hand.sample}
     if(grip&&hand.confirm>=2&&cooldown===0){acquire(hand);break}
@@ -235,8 +235,18 @@ export function createPhysicalLab(T,C,scene){
  function visualPose(slot){
   const hand=hands[slot];if(!hand?.seen)return null;
   boxQ.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w);boxInv.copy(boxQ).invert();
+  // Estimate each rendered joint from the actual kinematic sphere motion, including
+  // the solver's velocity limit. This prevents the visible mesh outrunning its colliders.
+  hand.weight.fill(0);for(const d of hand.delta)d.set(0,0,0);
+  for(const n of hand.nodes){
+   correction.copy(n.b.position).sub(n.p);
+   const a=1-n.t,b=n.t;
+   hand.delta[n.a].addScaledVector(correction,a);hand.weight[n.a]+=a;
+   hand.delta[n.b].addScaledVector(correction,b);hand.weight[n.b]+=b;
+  }
   for(let i=0;i<21;i++){
    const p=hand.visual[i].copy(hand.points[i]),r=jointRadius(i,hand.width);
+   if(hand.weight[i]>0)p.addScaledVector(hand.delta[i],1/hand.weight[i]);
    local.copy(p).sub(body.position).applyQuaternion(boxInv);
    const delta=sphereBoxCorrection([local.x,local.y,local.z],[h,h,h],r);
    correction.set(...delta).applyQuaternion(boxQ);p.add(correction);mapJoint(p,r);
