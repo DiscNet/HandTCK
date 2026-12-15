@@ -264,6 +264,7 @@ export function createPhysicalLab(T,C,scene){
  }
  function update(dt,inputs){
   if(!active)return label;
+  if(probeTest?.done&&inputs.some(a=>!a.stale))probeTest=null;
   contactFlash=Math.max(0,contactFlash-dt);if(!contactFlash)lastContactCount=0;
   for(const hand of hands)poseHand(hand,probeTest&&!probeTest.done?null:inputs.find(a=>a.slot===hand.slot));
   cooldown=Math.max(0,cooldown-dt);
@@ -308,6 +309,7 @@ export function createPhysicalLab(T,C,scene){
    if(probeTest&&!probeTest.done){probeTest.maxX=Math.max(probeTest.maxX,body.position.x-probeTest.startX);if(probeTest.time>=1.15){probeTest.done=true;probe.visible=false}}
   }
   if(!owner&&contactFlash>0)label='Contato físico · '+lastContactCount;
+  else if(!owner&&!hands.some(a=>a.seen&&!a.stale))label='Cubo livre · aguardando mãos';
   if(probeTest)label=probeTest.done?(probeTest.contacts&&probeTest.maxX>.055?'Teste OK · cubo deslocado':'Teste falhou · sem deslocamento'):'Testando colisão…';
   const speed=body.velocity.length();if(speed>7)body.velocity.scale(7/speed,body.velocity);
   const spin=body.angularVelocity.length();if(spin>14)body.angularVelocity.scale(14/spin,body.angularVelocity);
@@ -317,7 +319,7 @@ export function createPhysicalLab(T,C,scene){
   shadow.position.set(body.position.x,surface+.008,body.position.z);marker.position.set(body.position.x,surface+.013,body.position.z);
   shadow.material.opacity=cap(.25-(body.position.y-surface)*.08,.04,.24);
   box.material.color.setHex(owner?0xffd09b:contactFlash>0?0x9effca:0xffb35e);
-  if(debugEnabled){let i=0;for(const hand of hands)if(hand.seen)for(const n of hand.nodes){debugMat.compose(local.set(n.b.position.x,n.b.position.y,n.b.position.z),debugQ,debugScale.setScalar(n.radius));debugMesh.setMatrixAt(i++,debugMat)}debugMesh.count=i;debugMesh.instanceMatrix.needsUpdate=true}
+  if(debugEnabled){let i=0;for(const hand of hands)if(hand.seen&&!hand.stale)for(const n of hand.nodes){debugMat.compose(local.set(n.b.position.x,n.b.position.y,n.b.position.z),debugQ,debugScale.setScalar(n.radius));debugMesh.setMatrixAt(i++,debugMat)}debugMesh.count=i;debugMesh.instanceMatrix.needsUpdate=true}
   return label;
  }
  // Visual contact constraints use the very same final body transform as physics.
