@@ -1219,7 +1219,7 @@ function updateHands(result, captureTime) {
   if (requireOpen && next.some((h) => !h.missing && h.grip === 'open')) requireOpen = false;
   tracked = assignFollowSlots(next);
   if(privacyMode==='hands'&&preview)updateMonitor(tracked,now);
-  if(privacyMode==='masked')draw(candidates.map(e=>e.a),next.slice(0,candidates.length).map(h=>h.slot));
+  if(privacyMode==='masked'&&!stageCameraMode)draw(candidates.map(e=>e.a),next.slice(0,candidates.length).map(h=>h.slot));
   setText(ui.hands, String(tracked.filter((h) => !h.missing).length));
   updateGestureReadout();
   visualDirty = true;
@@ -1805,6 +1805,7 @@ let privacyMode = 'hands',
   faceLastFrame = -1;
 function clearStageImage(message='Sem confirmação facial. Exibindo apenas as mãos.'){
  stageCtx?.clearRect(0,0,stageCamera.width,stageCamera.height);stageHasImage=false;lastStagePaint=0;
+ if(stageCameraMode&&privacyMode==='masked'){protectedCtx?.clearRect(0,0,protectedCanvas.width,protectedCanvas.height);ctx?.clearRect(0,0,overlay.width,overlay.height)}
  stageNotice.textContent=message;stageNotice.hidden=!stageCameraMode;
 }
 function stageFallback(){
@@ -1828,7 +1829,7 @@ function paintStagePair(){
 }
 function stageHandResult(timestamp){
  if(!stageCameraMode)return;
- if(stagePair&&stagePair.timestamp===timestamp){stagePair.hands=tracked.filter(h=>!h.missing&&h.captureTime===timestamp).map(h=>({landmarks:h.landmarks,slot:h.slot}));paintStagePair()}
+ if(stagePair&&stagePair.timestamp===timestamp){stagePair.hands=tracked.filter(h=>!h.missing&&h.captureTime===timestamp).map(h=>({landmarks:h.landmarks,slot:h.slot}));if(!stageHasImage&&!stagePair.frame)stageFallback();paintStagePair()}
  else if(!stageHasImage)stageFallback();
 }
 async function offerStageFrame(source,timestamp){
@@ -1983,10 +1984,12 @@ privacySelect.onchange = () => {
     : 'Prévia oculta';
   ctx?.clearRect(0, 0, overlay.width, overlay.height);
   if(!stageCameraMode)startFace();
+  else if(privacyMode!=='masked')clearProtected();
   visualDirty = true;
 };
 $('cameraView').onclick=()=>{
  stageCameraMode=!stageCameraMode;session=null;manual=null;motionSession=null;velocity.set(0,0,0);
+ stagePaintCount=renderCount=detectCount=0;metricTime=performance.now();
  syncInteraction();
  if(stageCameraMode){clearStageImage('Preparando proteção facial…');if(running){stageFallback();startFace()}else if(!busy)$('start').click()}
  else{startFace();resetFollowers();if(running&&interaction==='follow')updateFollowers(performance.now())}
