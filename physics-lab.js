@@ -1,6 +1,6 @@
 // Rigid-body laboratory. Hand collider poses are driven by the rendered joint positions,
 // not by a screen cursor, gesture label, or the old pinch interaction.
-import { LAB } from './physical-pose.js?v=7';
+import { LAB } from './physical-pose.js?v=8';
 const cap=(x,a,b)=>Math.max(a,Math.min(b,x));
 const digits=[1,5,9,13,17];
 export function contactOnBox(x,y,z,h,r,tolerance){
@@ -98,9 +98,9 @@ export function createPhysicalLab(T,C,scene){
  for(const z of [-halfD-.08,halfD+.08])boundary(0,floorY+1.9,z,halfW+.16,2,.08);
  const grid=new T.GridHelper(mapW,14,0x8299b4,0x53657a);grid.scale.z=mapD/mapW;grid.position.y=floorY+.008;grid.material.transparent=true;grid.material.opacity=.30;grid.material.depthWrite=false;root.add(grid);
  const pedestalGrid=new T.GridHelper(pedHalf*2,4,0x8b9fb6,0x60738e);pedestalGrid.position.y=top+.006;pedestalGrid.material.transparent=true;pedestalGrid.material.opacity=.4;root.add(pedestalGrid);
- const marker=new T.Mesh(new T.RingGeometry(.17,.24,32),new T.MeshBasicMaterial({color:0xf8bb78,transparent:true,opacity:.65,side:T.DoubleSide,depthWrite:false}));
+ const marker=new T.Mesh(new T.RingGeometry(h*.68,h*.96,32),new T.MeshBasicMaterial({color:0xf8bb78,transparent:true,opacity:.65,side:T.DoubleSide,depthWrite:false}));
  marker.rotation.x=-Math.PI/2;root.add(marker);
- const shadow=new T.Mesh(new T.CircleGeometry(.42,32),new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.24,depthWrite:false}));shadow.rotation.x=-Math.PI/2;root.add(shadow);
+ const shadow=new T.Mesh(new T.CircleGeometry(h*1.68,32),new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.24,depthWrite:false}));shadow.rotation.x=-Math.PI/2;root.add(shadow);
  const body=new C.Body({mass:1.2,shape:new C.Box(new C.Vec3(h,h,h)),linearDamping:.48,angularDamping:.75,allowSleep:true,sleepSpeedLimit:.08,sleepTimeLimit:.6,collisionFilterGroup:objectMask,collisionFilterMask:groundMask});
  world.addBody(body);
  
