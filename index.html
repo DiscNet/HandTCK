@@ -182,10 +182,11 @@ function buildPose(h,rig){
  const centerU=h.centerU,centerV=h.centerV,palm=Math.max(.025,h.palm);
  if(!rig.baseline)rig.baseline=palm;
  const depth=$('depth').checked&&mode!=='scale'?clamp(Math.log(palm/rig.baseline)*1.4,-1.4,1.6):0;
- const root=world(clamp(centerU,.03,.97),clamp(centerV,.04,.96),depth);
  const halfHeight=Math.tan(T.MathUtils.degToRad(cam.fov/2))*(cam.position.z-depth);
- // Camera pixels share a vertical scale, avoiding finger stretching in portrait orientation.
- const unit=2*halfHeight,aspect=rig.previewAspect||ratio;
+ // Use a single camera-to-stage scale for both palm translation and local joints. Preserve proportions on narrow screens.
+ const aspect=rig.previewAspect||ratio,fit=Math.min(1,cam.aspect/Math.max(.1,aspect));
+ const unit=2*halfHeight*fit;
+ const root=V((clamp(centerU,.01,.99)-.5)*aspect*unit,(.5-clamp(centerV,.01,.99))*unit,depth);
  const z0=(a[0].z+a[5].z+a[9].z+a[13].z+a[17].z)/5;
  const size=mode==='scale'?clamp(palm/rig.baseline,.65,1.65):1;
  const localScale=size;
@@ -271,7 +272,7 @@ function renderVoxels(now,dt){
     }
    }
   }
-  const desired=!running||active?1:retained?.85:0;
+  const desired=!running||active?1:retained?1:0;
   rig.alpha+=(desired-rig.alpha)*(1-Math.exp(-dt*17));rig.mesh.visible=rig.ready&&rig.alpha>.018;
   if(rig.mesh.visible)drawVoxel(rig,rig.alpha);
  }
@@ -436,12 +437,17 @@ async function recoverWorker(token,message){
 }
 function scheduleFrame(token,delay){clearTimeout(frameTimer);if(!running||token!==generation)return;if(frameCallback&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(frameCallback);frameCallback=0;const next=()=>{if(!running||token!==generation)return;if(typeof video.requestVideoFrameCallback==='function'&&(video.readyState<2||video.currentTime===lastVideo)){frameCallback=video.requestVideoFrameCallback(()=>{frameCallback=0;captureFrame(token)})}else captureFrame(token)};if(delay>1)frameTimer=setTimeout(next,delay);else next()}
 // Prioritize visibility of small/partially occluded hands without permanently increasing load.
+let autoInputWidth=480,inputWidthChanged=0,lastInputMode='';
 function trackingWidth(){
- if(quality==='fast')return 320;if(quality==='high')return 640;
- const visible=tracked.filter(h=>!h.missing);
- const small=visible.some(h=>h.palm<.075);
- if(!visible.length||small)return avgInference>140?384:480;
- return avgInference>95?320:400;
+ const now=performance.now();if(quality==='fast'){lastInputMode=quality;return 320}if(quality==='high'){lastInputMode=quality;return 640}
+ const visible=tracked.filter(h=>!h.missing),small=visible.some(h=>h.palm<.075),search=!visible.length||small;
+ let desired=autoInputWidth;
+ if(search)desired=avgInference>160?384:480;
+ else if(avgInference>115)desired=320;
+ else if(avgInference<75)desired=400;
+ else if(autoInputWidth>400)desired=400;
+ if(lastInputMode!==quality||now-inputWidthChanged>1200){if(desired!==autoInputWidth||lastInputMode!==quality){autoInputWidth=desired;inputWidthChanged=now}}
+ lastInputMode=quality;return autoInputWidth;
 }
 async function captureFrame(token){
  if(token!==generation||!running||framePending)return;
