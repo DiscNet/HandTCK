@@ -802,3 +802,13 @@ body.focused {
 .caption-notice p{margin:0 0 4px;font-weight:600;color:var(--ink)}
 .caption-notice small{font-size:11px}
 @media(max-width:680px){.live-caption-panel{width:92%;bottom:62px}.live-caption{padding:8px 12px;font-size:16px}.stage.camera-view .view-actions button{width:40px}}
+
+/* Physical laboratory: unobtrusive state and calibration, without overlay cursors. */
+.physics-hud{position:absolute;right:14px;bottom:16px;z-index:2;display:grid;gap:3px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 13px;text-align:right;pointer-events:none}
+.physics-hud span{font-size:14px;color:var(--ink);font-weight:650}
+.physics-hud small{font-size:11px;color:var(--muted)}
+.physics-hud[data-held="true"] span{color:var(--orange)}
+.physics-settings{padding:8px 0 10px}
+.physics-settings button{width:100%;min-height:42px;background:var(--field);border:1px solid var(--line);border-radius:9px;padding:8px 12px;font-size:13px}
+.stage.physics-view .stagefoot{bottom:74px}
+@media(max-width:680px){.physics-hud{right:10px;bottom:10px;padding:7px 10px}.physics-hud span{font-size:12px}.physics-hud small{font-size:10px}.stage.physics-view .stagefoot{bottom:65px}}
