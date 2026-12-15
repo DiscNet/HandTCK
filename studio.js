@@ -1,5 +1,5 @@
 import { makeAnatomy } from './anatomy.js?v=3';
-import { createPhysicalLab } from './physics-lab.js?v=16';
+import { createPhysicalLab } from './physics-lab.js?v=17';
 import { LAB, physicalPose, depthSignal, labWorkspace } from './physical-pose.js?v=9';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js?v=2';
@@ -2241,7 +2241,7 @@ function loop(now) {
     renderFollowers(now, dt, k);
     if(physicalSelected()){
       if(physicalLab&&!physicsFailed){
-       const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&now-h.lastSeen<=physicalGraceMs());return hand&&r.id===hand.id&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points,sample:hand.captureTime,stale:!!hand.missing||now-hand.lastSeen>Math.max(90,samplePeriod*1.35)}]:[]}):[];
+       const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&now-h.lastSeen<=physicalGraceMs());return hand&&r.id===hand.id&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points,grip:hand.grip,sample:hand.captureTime,stale:!!hand.missing||now-hand.lastSeen>Math.max(90,samplePeriod*1.35)}]:[]}):[];
        try{physicsState(physicalLab.update(dt,inputs))}
        catch(e){physicsFailed=true;console.error('Falha na simulação física',e);physicsState('Falha na simulação. Redefina a cena.');$('physicsState').title=String(e?.message||e)}
       }
