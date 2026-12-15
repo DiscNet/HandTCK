@@ -1,5 +1,6 @@
 import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=2';
+import { createPhysicalLab } from './physics-lab.js?v=3';
+import { physicalPose } from './physical-pose.js?v=1';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
 import { matchTracks, stabilize, widthFor, recognize, gestureFeatures } from './tracking.js';
@@ -202,6 +203,18 @@ const followHints = {
 let handModel = 'anatomy';
 let physicalLab=null,physicsLoading=false,physicsFailed=false,physicalReference=.16,physicalCalibrated=false;
 const physicalSelected=()=>interaction==='physics'&&!stageCameraMode;
+let labViewZoom=1;
+function updateSceneCamera(){
+ const physical=physicalSelected();
+ grid.visible=!physical;
+ if(physical){
+  // The camera frames the map but has no influence on the physics or tracked joints.
+  const distance=Math.max(11.2,8.3/Math.max(.35,cam.aspect));
+  cam.position.set(0,2.8*distance/11.2+.15,distance);cam.lookAt(0,-.35,0);
+  cam.zoom=labViewZoom;
+ }else{cam.position.set(0,0,11);cam.lookAt(0,0,0);cam.zoom=1}
+ cam.updateMatrixWorld();cam.updateProjectionMatrix();visualDirty=true;
+}
 function physicsState(text){setText($('physicsState'),text);const held=String(text.startsWith('Segurando'));if($('physicsHud').dataset.held!==held)$('physicsHud').dataset.held=held}
 async function ensurePhysics(){
  if(physicalLab||physicsLoading||physicsFailed)return;
@@ -516,6 +529,7 @@ function fitDemo() {
   visualDirty = true;
 }
 function zoomBy(factor) {
+  if(physicalSelected()){labViewZoom=clamp(labViewZoom*factor,.75,1.65);updateSceneCamera();return}
   zoom = clamp(zoom * factor, 0.62, 1.85);
   if (!running) fitDemo();
   else {
@@ -543,7 +557,8 @@ function demoView() {
   }
   const show = interaction === 'follow' && !running && handModel !== 'cube';
   $('poseBar').hidden = !show;
-  $('zoomTools').hidden = stageCameraMode || interaction !== 'follow' || handModel === 'cube';
+  $('zoomTools').hidden = stageCameraMode || (!physicalSelected()&&(interaction !== 'follow' || handModel === 'cube'));
+  $('smaller').title=physicalSelected()?'Afastar câmera':'Afastar';$('larger').title=physicalSelected()?'Aproximar câmera':'Aproximar';
   $('stage').classList.toggle('is-live', running);
   $('previewHelp').hidden = !show;
   $('tracking').textContent = running
@@ -645,9 +660,8 @@ function buildPose(h, rig) {
     centerV = h.centerV,
     palm = Math.max(0.025, h.palm);
   if (!rig.baseline) rig.baseline = palm;
-  const physical=physicalSelected();
-  const depth=physical?clamp(Math.log(palm/physicalReference)*2.45,-2.35,2.35):
-    $('depth').checked && mode !== 'scale' ? clamp(Math.log(palm / rig.baseline) * 1.4, -1.4, 1.6) : 0;
+  if(physicalSelected())return physicalPose(h,physicalReference,ratio)?.map(p=>V(...p))??null;
+  const depth=$('depth').checked && mode !== 'scale' ? clamp(Math.log(palm / rig.baseline) * 1.4, -1.4, 1.6) : 0;
   const halfHeight = Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * (cam.position.z - depth);
   // Use a single camera-to-stage scale for both palm translation and local joints. Preserve proportions on narrow screens.
   const aspect = ratio,
@@ -655,13 +669,12 @@ function buildPose(h, rig) {
   const unit = 2 * halfHeight * fit;
   // In wrist mode isolate rotation from lateral translation.
   const root =
-    !physical && mode === 'rotate'
+    mode === 'rotate'
       ? V((rig.slot ? 1 : -1) * unit * 0.205 * aspect, 0, depth)
       : V((clamp(centerU, 0.01, 0.99) - 0.5) * aspect * unit, (0.5 - clamp(centerV, 0.01, 0.99)) * unit, depth);
   const z0 = (a[0].z + a[5].z + a[9].z + a[13].z + a[17].z) / 5;
   const size = mode === 'scale' ? clamp(palm / rig.baseline, 0.65, 1.65) : 1;
-  // Normalize the palm size in the shared interaction space. Apparent camera size controls depth, not object reach.
-  const localScale=physical?clamp(.72/Math.max(.08,palm*unit),.40,3.2):size*zoom;
+  const localScale=size*zoom;
   return a.map((p) =>
     V(
       root.x + (1 - p.x - centerU) * aspect * unit * localScale,
@@ -832,7 +845,8 @@ function renderVoxels(now, dt) {
       }
     }
     const desired = !running || active || retained ? 1 : 0;
-    rig.alpha=physicalSelected()&&active?1:rig.alpha+(desired-rig.alpha)*(1-Math.exp(-dt*17));
+    // In the lab the collision rig and skin share exact world units; never scale a hand during reacquisition.
+    rig.alpha=physicalSelected()?(active?1:0):rig.alpha+(desired-rig.alpha)*(1-Math.exp(-dt*17));
     if (rig.ready && rig.alpha > 0.018) {
       if (handModel === 'anatomy'||(physicalSelected()&&handModel==='cube')) {
         if (frameCost > 46) economize = true;
@@ -932,7 +946,7 @@ function syncInteraction() {
   $('depthSetting').hidden=physical;$('calibrateDepth').disabled=!running;
   $('handModel').querySelector('option[value="cube"]').disabled=physical;
   if(physical&&handModel==='cube'){handModel='anatomy';$('handModel').value='anatomy'}
-  physicalLab?.show(physicalSelected());if(physicalSelected())ensurePhysics();
+  physicalLab?.show(physicalSelected());updateSceneCamera();if(physicalSelected())ensurePhysics();
   document.querySelector('.stage-tools').hidden = stageCameraMode || physical || (follow && !running);
   stage.classList.toggle('camera-view',stageCameraMode);
   $('cameraView').setAttribute('aria-pressed',String(stageCameraMode));
@@ -978,9 +992,10 @@ function resize() {
   if (!w || !h) return;
   renderer.setSize(w, h, false);
   cam.aspect = w / h;
-  cam.updateProjectionMatrix();
+  updateSceneCamera();
+  if (physicalSelected()){visualDirty=true;return}
   if (typeof voxelHands !== 'undefined') {
-    if (running && (interaction === 'follow'||interaction==='physics')) {
+    if (running && interaction === 'follow') {
       for (const f of followers) f.history.length = 0;
       for (const rig of voxelHands) {
         rig.history.length = 0;
@@ -1002,7 +1017,7 @@ function status(s, grab = false) {
   $('dot').className = 'dot' + (grab ? ' grab' : running ? ' live' : '');
 }
 function reset() {
-  if(physicalSelected()){if(physicsFailed){physicsFailed=false;ensurePhysics()}physicalLab?.reset()}
+  if(physicalSelected()){if(physicsFailed){physicsFailed=false;ensurePhysics()}physicalLab?.reset();labViewZoom=1;updateSceneCamera()}
   orbit = null;
   yaw = pitch = 0;
   zoom = 1;
@@ -1226,6 +1241,7 @@ function updateHands(result, captureTime) {
       vy: speed('vy', f.centerV - old?.centerV),
       captureTime,
       landmarks: a,
+      worldLandmarks:result.worldLandmarks?.[c.i],
       id: old?.id || Symbol(),
       slot: old?.slot ?? null,
       wasMissing: !!old?.missing,
@@ -1425,7 +1441,7 @@ async function initLocalTracker(token) {
 function stop() {
   captions.stop();
   stageCameraMode=false;
-  physicalLab?.reset();physicalCalibrated=false;physicalReference=.16;
+  physicalLab?.reset();physicalCalibrated=false;physicalReference=.16;labViewZoom=1;
   setText($('depthCalibration'),'Mostre as mãos numa distância confortável para calibrar o plano central.');
   if (running) zoom = 1;
   $('endCamera').hidden = true;
@@ -2113,6 +2129,7 @@ for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
 renderer.domElement.addEventListener(
   'wheel',
   (e) => {
+    if(physicalSelected()){e.preventDefault();zoomBy(Math.exp(-e.deltaY*.001));return}
     if(interaction==='physics')return;
     if (interaction === 'follow') {
       if (handModel !== 'cube') {
