@@ -1,5 +1,5 @@
 import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=6';
+import { createPhysicalLab } from './physics-lab.js?v=7';
 import { LAB, physicalPose, depthSignal } from './physical-pose.js?v=4';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
@@ -222,10 +222,11 @@ function physicsState(text){setText($('physicsState'),text);const held=String(te
 async function ensurePhysics(){
  if(physicalLab||physicsLoading||physicsFailed)return;
  physicsLoading=true;physicsState('Carregando física…');
- try{const C=await import('https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js');physicalLab=createPhysicalLab(T,C,scene);physicalLab.show(physicalSelected());physicsState('Cubo livre');visualDirty=true}
+ try{const C=await import('https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js');physicalLab=createPhysicalLab(T,C,scene);physicalLab.setDebug($('collisionDebug').checked);physicalLab.show(physicalSelected());physicsState('Cubo livre');visualDirty=true}
  catch(e){console.error('Motor físico indisponível',e);physicsFailed=true;physicsState('Falha ao carregar a física. Pressione Redefinir.')}
  finally{physicsLoading=false}
 }
+$('collisionDebug').onchange=e=>{physicalLab?.setDebug(e.target.checked);visualDirty=true};
 $('calibrateDepth').onclick=()=>{
  const live=tracked.filter(h=>!h.missing);
  if(!live.length){setText($('depthCalibration'),'Mostre pelo menos uma mão à câmera para calibrar.');return}
