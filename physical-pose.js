@@ -1,0 +1,26 @@
+// Camera-independent interaction coordinates. Only webcam measurements enter this mapping.
+export const LAB = Object.freeze({width:5.8,height:4.0,centerY:.36,floorY:-1.28,depth:2.25,palmSize:.72});
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const anchors=[0,5,9,13,17];
+const valid=a=>a?.length===21&&a.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z));
+function mean(points){return anchors.reduce((sum,i)=>sum.map((v,k)=>v+points[i][k]/anchors.length),[0,0,0])}
+function dist(a,b){return Math.hypot(...a.map((v,i)=>v-b[i]))}
+export function physicalPose(hand,reference,aspect){
+ if(!valid(hand.landmarks)||!Number.isFinite(hand.palm)||hand.palm<=0)return null;
+ const a=hand.landmarks,metric=valid(hand.worldLandmarks);
+ // MediaPipe world landmarks are hand-relative estimated 3D coordinates, in meters.
+ // Flip camera X/Y/Z to match the mirrored, Y-up Three.js scene.
+ const source=metric?hand.worldLandmarks.map(p=>[-p.x,-p.y,-p.z]):a.map(p=>[-p.x*aspect,-p.y,-p.z*aspect*.72]);
+ const size=(dist(source[0],source[9])+dist(source[5],source[17]))*.5;
+ if(size<1e-5||!Number.isFinite(size))return null;
+ const middle=mean(source),scale=LAB.palmSize/size;
+ const depth=clamp(Math.log(hand.palm/Math.max(.025,reference))*2.65,-LAB.depth,LAB.depth);
+ // Fixed interaction rectangle in world units, independent of the render camera and its aspect ratio.
+ const u=clamp(hand.centerU,.015,.985),v=clamp(hand.centerV,.015,.985);
+ const root=[(u-.5)*LAB.width,LAB.centerY+(.5-v)*LAB.height,depth];
+ const points=source.map(p=>p.map((n,k)=>root[k]+(n-middle[k])*scale));
+ // Keep the full hand above the laboratory floor, without distorting its joints.
+ const bottom=Math.min(...points.map(p=>p[1])),lift=Math.max(0,LAB.floorY+.065-bottom);
+ if(lift)points.forEach(p=>p[1]+=lift);
+ return points;
+}
