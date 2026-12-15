@@ -378,9 +378,17 @@ export function makeAnatomy(T, scene, slot) {
         for (let k = 0; k < 3; k++) {
           const tendon = k === 0 && j % 2 && r >= 5 && r <= 7 ? 0.026 : 0;
           const depth = (k - 1) * thick[r] * (1 - 0.38 * u * u) + pad * (k === 2 ? 1 : 0.22) - tendon;
-          q.copy(c)
-            .addScaledVector(z, depth * w)
-            .toArray(cage, 3 * palm(r, j, k));
+          q.copy(c).addScaledVector(z, depth * w);
+          // Blend only the thumb-side palm cage into the observed CMC.
+          // The weight falls to zero at the wrist and index knuckle.
+          if (r >= 5 && r <= 7 && j <= 2) {
+            const radial = (r === 6 ? 1 : 0.45) * (1 - j / 3) * 0.42;
+            basis.copy(p[0]).addScaledVector(y, length * 0.46).addScaledVector(x, -0.5 * w);
+            basis.subVectors(p[1], basis);
+            if (basis.length() > w * 0.48) basis.setLength(w * 0.48);
+            q.addScaledVector(basis, radial);
+          }
+          q.toArray(cage, 3 * palm(r, j, k));
         }
       }
     }
@@ -392,7 +400,8 @@ export function makeAnatomy(T, scene, slot) {
         start = digits[i],
         radius = widths[i] * w;
       for (let j = 0; j < 4; j++) chain[j].copy(p[start + j]);
-      if (thumb) chain[0].copy(p[1]).lerp(p[2], 0.25);
+      // Keep the entire metacarpal from the tracked CMC instead of shortening it.
+      if (thumb) chain[0].copy(p[1]);
       for (let j = 0; j < 3; j++) dirs[j].subVectors(chain[j + 1], chain[j]).normalize();
       basis.copy(x);
       if (thumb) basis.multiplyScalar(0.6).addScaledVector(y, 0.8);
