@@ -6,7 +6,7 @@ const valid=a=>a?.length===21&&a.every(p=>Number.isFinite(p.x)&&Number.isFinite(
 function mean(points){return anchors.reduce((sum,i)=>sum.map((v,k)=>v+points[i][k]/anchors.length),[0,0,0])}
 function dist(a,b){return Math.hypot(...a.map((v,i)=>v-b[i]))}
 export function physicalPose(hand,reference,aspect){
- if(!valid(hand.landmarks)||!Number.isFinite(hand.palm)||hand.palm<=0)return null;
+ if(!hand||!valid(hand.landmarks)||![hand.palm,hand.centerU,hand.centerV,reference,aspect].every(Number.isFinite)||hand.palm<=0||aspect<=0)return null;
  const a=hand.landmarks,metric=valid(hand.worldLandmarks);
  // MediaPipe world landmarks are hand-relative estimated 3D coordinates, in meters.
  // Flip camera X/Y/Z to match the mirrored, Y-up Three.js scene.
