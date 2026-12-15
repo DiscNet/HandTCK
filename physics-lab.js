@@ -121,7 +121,8 @@ export function createPhysicalLab(T,C,scene){
    const shape=new C.Sphere(.08),b=new C.Body({mass:0,type:C.Body.KINEMATIC,shape,collisionFilterGroup:handMask,collisionFilterMask:0});
    // Sensor spheres are updated explicitly, not stepped again by Cannon.
    b.position.set(0,-20,0);
-   return {...s,shape,b,p:v(),radius:.08,previous:v(),next:v()};
+   // Preserve sample.b as the end-joint index; the Cannon sensor has its own field.
+   return {...s,shape,body:b,p:v(),radius:.08,previous:v(),next:v()};
   });
   const projected=new T.Mesh(new T.RingGeometry(.115,.15,24),new T.MeshBasicMaterial({color:slot?0xff9459:0x80acff,transparent:true,opacity:.72,side:T.DoubleSide,depthWrite:false}));
   projected.rotation.x=-Math.PI/2;projected.visible=false;root.add(projected);
@@ -134,13 +135,13 @@ export function createPhysicalLab(T,C,scene){
  function disableHand(hand){
   if(!hand.wasSeen&&!hand.seen)return;
   hand.seen=false;hand.wasSeen=false;hand.id=null;hand.contacts=[];hand.stale=false;hand.sample=null;hand.confirm=0;hand.confirmSample=null;hand.projected.visible=false;
-  for(const n of hand.nodes){n.b.collisionFilterMask=0;n.b.velocity.set(0,0,0);n.b.position.set(0,-20,0);n.b.aabbNeedsUpdate=true}
+  for(const n of hand.nodes){n.body.collisionFilterMask=0;n.body.velocity.set(0,0,0);n.body.position.set(0,-20,0);n.body.aabbNeedsUpdate=true}
   hand.anchor.velocity.set(0,0,0);
  }
  function release(lost=false){
   if(lock)world.removeConstraint(lock);
   lock=null;
-  if(owner){for(const n of owner.nodes)n.b.collisionFilterMask=owner.seen&&!owner.stale?objectMask:0;owner.confirm=0;owner.confirmSample=null}
+  if(owner){for(const n of owner.nodes)n.body.collisionFilterMask=owner.seen&&!owner.stale?objectMask:0;owner.confirm=0;owner.confirmSample=null}
   owner=null;holdLost=gripAge=0;cooldown=.18;
   if(lost){body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0)}
   else {const speed=lastVelocity.length();if(speed>5)lastVelocity.setLength(5);body.velocity.set(lastVelocity.x,lastVelocity.y,lastVelocity.z)}
@@ -164,7 +165,7 @@ export function createPhysicalLab(T,C,scene){
  }
  function jointRadius(j,width){return cap(width*(j===0?.20:[1,5,9,13,17].includes(j)?.16:j%4===0?.11:.14),.035,.16)}
  function poseHand(hand,input){
-  if(!input||input.points.length!==21){disableHand(hand);return}
+  if(!input||input.points?.length!==21||!input.points.every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z))){disableHand(hand);return}
   const p=hand.points;
   const handWidth=cap(input.points[5].distanceTo(input.points[17]),.22,1.2);
   for(let i=0;i<21;i++)mapJoint(p[i].copy(input.points[i]),jointRadius(i,handWidth));
@@ -180,9 +181,9 @@ export function createPhysicalLab(T,C,scene){
   for(const n of hand.nodes){
    n.p.copy(p[n.a]).lerp(p[n.b],n.t);
    const radius=cap(n.r*width,.035,.18);mapJoint(n.p,radius);
-   if(Math.abs(radius-n.radius)>.008){n.radius=radius;n.shape.radius=radius;n.shape.updateBoundingSphereRadius();n.b.updateBoundingRadius();n.b.aabbNeedsUpdate=true}
-   if(fresh){n.b.position.set(n.p.x,n.p.y,n.p.z);n.b.velocity.set(0,0,0);n.b.aabbNeedsUpdate=true;n.previous.copy(n.p);n.next.copy(n.p)}
-   n.b.collisionFilterMask=hand===owner||hand.stale?0:objectMask;
+   if(Math.abs(radius-n.radius)>.008){n.radius=radius;n.shape.radius=radius;n.shape.updateBoundingSphereRadius();n.body.updateBoundingRadius();n.body.aabbNeedsUpdate=true}
+   if(fresh){n.body.position.set(n.p.x,n.p.y,n.p.z);n.body.velocity.set(0,0,0);n.body.aabbNeedsUpdate=true;n.previous.copy(n.p);n.next.copy(n.p)}
+   n.body.collisionFilterMask=hand===owner||hand.stale?0:objectMask;
   }
   if(fresh){hand.anchor.position.set(center.x,center.y,center.z);hand.anchor.quaternion.set(q.x,q.y,q.z,q.w)}
  }
@@ -217,13 +218,13 @@ export function createPhysicalLab(T,C,scene){
  }
  function moveColliders(hand,dt,contacts){
   for(const n of hand.nodes){
-   n.previous.copy(n.b.position);n.next.copy(n.p).sub(n.previous);
+   n.previous.copy(n.body.position);n.next.copy(n.p).sub(n.previous);
    const distance=n.next.length(),max=8*dt;
    if(distance>max)n.next.multiplyScalar(max/distance);
    n.next.add(n.previous);
    if(!hand.stale&&hand!==owner){const c=responseFor(n.previous,n.next,n.radius,dt);if(c)contacts.push(c)}
-   n.b.velocity.set((n.next.x-n.previous.x)/dt,(n.next.y-n.previous.y)/dt,(n.next.z-n.previous.z)/dt);
-   n.b.position.set(n.next.x,n.next.y,n.next.z);
+   n.body.velocity.set((n.next.x-n.previous.x)/dt,(n.next.y-n.previous.y)/dt,(n.next.z-n.previous.z)/dt);
+   n.body.position.set(n.next.x,n.next.y,n.next.z);
   }
  }
  function applyContacts(contacts){
@@ -245,7 +246,7 @@ export function createPhysicalLab(T,C,scene){
   inverse.set(rotation.x,rotation.y,rotation.z,rotation.w).invert();
   const contacts=[];
   for(const n of hand.nodes){
-   local.copy(actual?n.b.position:n.p).sub(position).applyQuaternion(inverse);
+   local.copy(actual?n.body.position:n.p).sub(position).applyQuaternion(inverse);
    const c=contactOnBox(local.x,local.y,local.z,h,n.radius,tolerance);
    if(c)contacts.push({...c,group:n.group});
   }
@@ -259,7 +260,7 @@ export function createPhysicalLab(T,C,scene){
   heldRotation.copy(inverse).multiply(q.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w));
   // Preserve current object pose relative to the tracked palm: no teleport or snap to a 2D target.
   lock=new C.LockConstraint(hand.anchor,body,{maxForce:65,collideConnected:false});world.addConstraint(lock);
-  for(const n of hand.nodes)n.b.collisionFilterMask=0;
+  for(const n of hand.nodes)n.body.collisionFilterMask=0;
   body.wakeUp();label=hand.slot===0?'Segurando · esquerda':'Segurando · direita';
  }
  function update(dt,inputs){
@@ -319,7 +320,7 @@ export function createPhysicalLab(T,C,scene){
   shadow.position.set(body.position.x,surface+.008,body.position.z);marker.position.set(body.position.x,surface+.013,body.position.z);
   shadow.material.opacity=cap(.25-(body.position.y-surface)*.08,.04,.24);
   box.material.color.setHex(owner?0xffd09b:contactFlash>0?0x9effca:0xffb35e);
-  if(debugEnabled){let i=0;for(const hand of hands)if(hand.seen&&!hand.stale)for(const n of hand.nodes){debugMat.compose(local.set(n.b.position.x,n.b.position.y,n.b.position.z),debugQ,debugScale.setScalar(n.radius));debugMesh.setMatrixAt(i++,debugMat)}debugMesh.count=i;debugMesh.instanceMatrix.needsUpdate=true}
+  if(debugEnabled){let i=0;for(const hand of hands)if(hand.seen&&!hand.stale)for(const n of hand.nodes){debugMat.compose(local.set(n.body.position.x,n.body.position.y,n.body.position.z),debugQ,debugScale.setScalar(n.radius));debugMesh.setMatrixAt(i++,debugMat)}debugMesh.count=i;debugMesh.instanceMatrix.needsUpdate=true}
   return label;
  }
  // Visual contact constraints use the very same final body transform as physics.
@@ -331,7 +332,7 @@ export function createPhysicalLab(T,C,scene){
   // the solver's velocity limit. This prevents the visible mesh outrunning its colliders.
   hand.weight.fill(0);for(const d of hand.delta)d.set(0,0,0);
   for(const n of hand.nodes){
-   correction.copy(n.b.position).sub(n.p);
+   correction.copy(n.body.position).sub(n.p);
    const a=1-n.t,b=n.t;
    hand.delta[n.a].addScaledVector(correction,a);hand.weight[n.a]+=a;
    hand.delta[n.b].addScaledVector(correction,b);hand.weight[n.b]+=b;
