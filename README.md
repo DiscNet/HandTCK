@@ -55,3 +55,18 @@ Em Ajustes → Interação → Laboratório 3D, as mãos anatômicas ou em bloco
 A profundidade usa uma referência compartilhada, calibrada automaticamente na primeira detecção e ajustável no botão Calibrar distância das mãos. Com uma única webcam, a posição Z absoluta é estimada pelo tamanho aparente e a profundidade relativa dos landmarks, não medida por um sensor de profundidade. Anéis no chão ajudam a comparar a posição espacial das mãos e do cubo. O botão Redefinir devolve o cubo à posição inicial. O modo câmera e os modos anteriores foram preservados.
 
 Validação realizada: sintaxe, IDs de interface, oposição de superfícies em X e Z, rejeição de contatos no mesmo dedo, em faces adjacentes ou fora da profundidade do cubo. A execução do motor CDN, física no navegador e precisão com webcam real ainda precisam ser testadas.
+
+### Revisão de estabilidade — dezembro de 2026
+
+O MediaPipe permanece como backend por ser compatível com webcam comum e execução em worker. A reconstrução do laboratório agora estima uma escala de profundidade pela mediana de sete relações entre distâncias da palma na imagem e suas projeções nos landmarks 3D, com fallback para o tamanho aparente. O filtro temporal em log-escala rejeita saltos isolados de profundidade e aceita mudanças persistentes. A estabilização anatômica limita variações no comprimento das falanges sem bloquear a direção observada. A associação esquerda/direita usa o instante de captura e a previsão de movimento; a renderização não precisa esperar a inferência.
+
+O laboratório confirma a oposição de dedos em dois resultados distintos do detector antes de criar a restrição. Durante uma perda breve, mantém a última pose por 140–280 ms (dependendo da taxa de amostragem), sem permitir novas pegadas ou colisões de uma mão desatualizada. Perdas mais longas soltam o objeto. O broadphase SAP reduz candidatos à colisão. O agendamento cancela callbacks de vídeo pendentes antes de registrar outro. A câmera virtual continua independente da pose física.
+
+Referências técnicas (implementação própria, sem transplante de código):
+- MediaPipe Hand Landmarker: https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker
+- One Euro Filter, Casiez, Roussel e Vogel: https://github.com/casiez/OneEuroFilter
+- Reconstrução monocular e calibração: https://github.com/ferrolho/hand-tracking-experiments
+- Interação por contato e sustentação: https://github.com/ultraleap/UnityPlugin e https://docs.ultraleap.com/xr-and-tabletop/xr/unity/plugin/features/physical-hands.html
+- Triangulação métrica com duas webcams (alternativa futura, não integrada): https://github.com/NavehBrenner/stereohand
+
+Validação sintética: invariância da escala projetada durante rotação, rejeição de pico isolado, aceitação de deslocamento persistente, associação em cruzamento de mãos, sintaxe e IDs. O sistema não mede profundidade absoluta; as melhorias não implicam aumento comprovado de FPS nem estabilidade validada com câmera física.
