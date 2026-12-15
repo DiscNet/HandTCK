@@ -1,4 +1,5 @@
 import { makeAnatomy } from './anatomy.js';
+import { createPhysicalLab } from './physics-lab.js?v=1';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
 import { matchTracks, stabilize, widthFor, recognize, gestureFeatures } from './tracking.js';
@@ -199,6 +200,23 @@ const followHints = {
   scale: 'Aproxime ou afaste as mãos para mudar o tamanho.',
 };
 let handModel = 'anatomy';
+let physicalLab=null,physicsLoading=false,physicsFailed=false,physicalReference=.16;
+const physicalSelected=()=>interaction==='physics'&&!stageCameraMode;
+function physicsState(text){setText($('physicsState'),text);$('physicsHud').dataset.held=String(text.startsWith('Segurando'))}
+async function ensurePhysics(){
+ if(physicalLab||physicsLoading||physicsFailed)return;
+ physicsLoading=true;physicsState('Carregando física…');
+ try{const C=await import('https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js');physicalLab=createPhysicalLab(T,C,scene);physicalLab.show(physicalSelected());physicsState('Cubo livre');visualDirty=true}
+ catch(e){console.error('Motor físico indisponível',e);physicsFailed=true;physicsState('Falha ao carregar a física. Pressione Redefinir.')}
+ finally{physicsLoading=false}
+}
+$('calibrateDepth').onclick=()=>{
+ const live=tracked.filter(h=>!h.missing);
+ if(!live.length){setText($('depthCalibration'),'Mostre pelo menos uma mão à câmera para calibrar.');return}
+ physicalReference=clamp(live.reduce((sum,h)=>sum+h.palm,0)/live.length,.045,.50);
+ physicalLab?.reset();resetFollowers();updateFollowers(performance.now());
+ setText($('depthCalibration'),'Plano central calibrado. Aproxime ou afaste as mãos para mudar a profundidade.');
+};
 
 function makeFollower(slot) {
   const g = new T.Group(),
@@ -307,7 +325,7 @@ function updateFollowers(now) {
 
     setFollowStatus(f, f.seen);
     if(stageCameraMode)continue;
-    if (handModel !== 'cube') {
+    if (interaction==='physics'||handModel !== 'cube') {
       if (f.seen) recordVoxel(h, now);
       continue;
     }
@@ -623,7 +641,8 @@ function buildPose(h, rig) {
     centerV = h.centerV,
     palm = Math.max(0.025, h.palm);
   if (!rig.baseline) rig.baseline = palm;
-  const depth =
+  const physical=physicalSelected();
+  const depth=physical?clamp(Math.log(palm/physicalReference)*2.45,-2.35,2.35):
     $('depth').checked && mode !== 'scale' ? clamp(Math.log(palm / rig.baseline) * 1.4, -1.4, 1.6) : 0;
   const halfHeight = Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * (cam.position.z - depth);
   // Use a single camera-to-stage scale for both palm translation and local joints. Preserve proportions on narrow screens.
@@ -632,12 +651,12 @@ function buildPose(h, rig) {
   const unit = 2 * halfHeight * fit;
   // In wrist mode isolate rotation from lateral translation.
   const root =
-    mode === 'rotate'
+    !physical && mode === 'rotate'
       ? V((rig.slot ? 1 : -1) * unit * 0.205 * aspect, 0, depth)
       : V((clamp(centerU, 0.01, 0.99) - 0.5) * aspect * unit, (0.5 - clamp(centerV, 0.01, 0.99)) * unit, depth);
   const z0 = (a[0].z + a[5].z + a[9].z + a[13].z + a[17].z) / 5;
   const size = mode === 'scale' ? clamp(palm / rig.baseline, 0.65, 1.65) : 1;
-  const localScale = size * zoom;
+  const localScale=physical?clamp(physicalReference/palm,.60,1.65):size*zoom;
   return a.map((p) =>
     V(
       root.x + (1 - p.x - centerU) * aspect * unit * localScale,
@@ -670,7 +689,7 @@ function recordVoxel(h, now) {
     rig.filter = null;
     rig.lengths = null;
   }
-  stabilize(rig, pts);
+  if(!physicalSelected())stabilize(rig, pts);
   filterPose(rig, pts, t);
   rig.history.push({ t, points: pts });
   while (rig.history.length > 5) rig.history.shift();
@@ -773,7 +792,7 @@ function drawVoxel(rig, alpha) {
   rig.mesh.instanceMatrix.needsUpdate = true;
 }
 function renderVoxels(now, dt) {
-  const enabled = interaction === 'follow' && handModel !== 'cube';
+  const enabled=(interaction==='follow'&&handModel!=='cube')||(physicalSelected()&&running);
   for (const rig of voxelHands) {
     const skin = anatomy[rig.slot];
     rig.mesh.visible = skin.group.visible = false;
@@ -808,9 +827,9 @@ function renderVoxels(now, dt) {
       }
     }
     const desired = !running || active || retained ? 1 : 0;
-    rig.alpha += (desired - rig.alpha) * (1 - Math.exp(-dt * 17));
+    rig.alpha=physicalSelected()&&active?1:rig.alpha+(desired-rig.alpha)*(1-Math.exp(-dt*17));
     if (rig.ready && rig.alpha > 0.018) {
-      if (handModel === 'anatomy') {
+      if (handModel === 'anatomy'||(physicalSelected()&&handModel==='cube')) {
         if (frameCost > 46) economize = true;
         else if (frameCost < 28) economize = false;
         skin.group.visible = true;
@@ -874,7 +893,7 @@ function renderFollowers(now, dt, k) {
   }
   renderVoxels(now, dt);
   if (!running && enabled && handModel !== 'cube') demoSkeleton();
-  cube.visible = halo.visible = shadow.visible = !enabled;
+  cube.visible = halo.visible = shadow.visible = interaction==='grab';
 
   for (const f of followers) {
     if (!enabled || handModel !== 'cube') {
@@ -902,8 +921,14 @@ const captions=createCaptions({button:$('captionToggle'),panel:$('liveCaptionPan
 function syncInteraction() {
   captions.sync(stageCameraMode&&running);
   demoView();
-  const follow = interaction === 'follow';
-  document.querySelector('.stage-tools').hidden = stageCameraMode || (follow && !running);
+  const follow = interaction === 'follow',physical=interaction==='physics';
+  stage.classList.toggle('physics-view',physicalSelected());
+  $('physicsHud').hidden=!physicalSelected();$('physicsSettings').hidden=!physical||stageCameraMode;
+  $('depthSetting').hidden=physical;$('calibrateDepth').disabled=!running;
+  $('handModel').querySelector('option[value="cube"]').disabled=physical;
+  if(physical&&handModel==='cube'){handModel='anatomy';$('handModel').value='anatomy'}
+  physicalLab?.show(physicalSelected());if(physicalSelected())ensurePhysics();
+  document.querySelector('.stage-tools').hidden = stageCameraMode || physical || (follow && !running);
   stage.classList.toggle('camera-view',stageCameraMode);
   $('cameraView').setAttribute('aria-pressed',String(stageCameraMode));
   $('cameraView').title=stageCameraMode?'Voltar à cena 3D':'Modo câmera';
@@ -914,15 +939,17 @@ function syncInteraction() {
   $('hint').hidden = stageCameraMode || (follow && !running);
   $('camState').textContent = running ? 'Ao vivo' : follow && handModel !== 'cube' ? 'Simulação' : 'Sem câmera';
   $('faceStatus').textContent = running ? $('faceStatus').textContent : 'A câmera só liga com sua permissão.';
-  $('modelSetting').hidden = !follow;
+  $('modelSetting').hidden = !follow&&!physical;
   $('guide').innerHTML = follow
     ? '<div><span class="num">01</span><div><strong>Mostre as mãos</strong>Azul identifica a esquerda e laranja, a direita.</div></div><div><span class="num">02</span><div><strong>Movimente</strong>Não é necessário fazer pinça ou fechar a mão.</div></div><div><span class="num">03</span><div><strong>Explore</strong>Gire o pulso ou altere a distância da câmera nas ferramentas.</div></div>'
     : '<div><span class="num">01</span><div><strong>Localize</strong>Alinhe o cursor da mão ao cubo.</div></div><div><span class="num">02</span><div><strong>Segure</strong>Faça uma pinça ou feche a mão.</div></div><div><span class="num">03</span><div><strong>Transforme</strong>Mova, gire ou ajuste a escala. Abra para soltar.</div></div>';
-  $('gripSetting').hidden = follow;
-  $('sensitivitySetting').hidden = false;
-  $('handLegend').hidden = !follow && !stageCameraMode;
+  $('gripSetting').hidden = follow||physical;
+  $('sensitivitySetting').hidden = physical;
+  $('handLegend').hidden = !follow && !physical && !stageCameraMode;
+  if(physical){$('guide').innerHTML='<div><span class="num">01</span><div><strong>Calibre a profundidade</strong>Mostre a mão na distância em que deseja alcançar o cubo.</div></div><div><span class="num">02</span><div><strong>Toque e envolva</strong>Aproxime a palma e os dedos do cubo. Contatos em lados opostos sustentam o objeto.</div></div><div><span class="num">03</span><div><strong>Movimente e solte</strong>Abra a mão para liberar. O cubo mantém a gravidade e as colisões.</div></div>'}
   $('instructions').textContent = follow ? followHints[mode] : modeHints[mode];
-  if (!running)
+  if(physical)hint(running?'Encoste no cubo e envolva-o com os dedos em lados opostos.':'Ative a câmera para manipular o cubo com as mãos 3D.');
+  else if (!running)
     hint(
       follow
         ? 'Ative a câmera para acompanhar as mãos em 3D.'
@@ -948,7 +975,7 @@ function resize() {
   cam.aspect = w / h;
   cam.updateProjectionMatrix();
   if (typeof voxelHands !== 'undefined') {
-    if (running && interaction === 'follow') {
+    if (running && (interaction === 'follow'||interaction==='physics')) {
       for (const f of followers) f.history.length = 0;
       for (const rig of voxelHands) {
         rig.history.length = 0;
@@ -970,12 +997,13 @@ function status(s, grab = false) {
   $('dot').className = 'dot' + (grab ? ' grab' : running ? ' live' : '');
 }
 function reset() {
+  if(physicalSelected()){if(physicsFailed){physicsFailed=false;ensurePhysics()}physicalLab?.reset()}
   orbit = null;
   yaw = pitch = 0;
   zoom = 1;
   demoPose('open');
   resetFollowers();
-  if (running && interaction === 'follow') updateFollowers(performance.now());
+  if (running && (interaction === 'follow'||interaction==='physics')) updateFollowers(performance.now());
   requireOpen = tracked.some((h) => h.grip !== 'open');
   velocity.set(0, 0, 0);
   motionSession = null;
@@ -1126,7 +1154,7 @@ function expireHands(now) {
   const before = tracked.length;
   tracked = tracked.filter((h) => now - h.lastSeen <= gracePeriod());
   if (tracked.length !== before) {
-    if (interaction === 'follow') updateFollowers(now);
+    if (interaction === 'follow'||interaction==='physics') updateFollowers(now);
     if (session && session.ids.some((id) => !tracked.some((h) => h.id === id))) {
       session = null;
       motionSession = null;
@@ -1215,7 +1243,7 @@ function updateHands(result, captureTime) {
     if (
       next.length < handLimit &&
       !used.has(h) &&
-      (interaction === 'follow' || session?.ids.includes(h.id)) &&
+      (interaction === 'follow' || interaction==='physics'||session?.ids.includes(h.id)) &&
       now - h.lastSeen <= gracePeriod()
     )
       next.push({ ...h, missing: true, changed: false });
@@ -1227,7 +1255,7 @@ function updateHands(result, captureTime) {
   updateGestureReadout();
   visualDirty = true;
   if(stageCameraMode){updateFollowers(now);stageHandResult()}
-  else if (interaction === 'follow') updateFollowers(now);
+  else if (interaction === 'follow'||interaction==='physics') updateFollowers(now);
   else gesture();
 }
 function hit(h) {
@@ -1392,6 +1420,7 @@ async function initLocalTracker(token) {
 function stop() {
   captions.stop();
   stageCameraMode=false;
+  physicalLab?.reset();
   if (running) zoom = 1;
   $('endCamera').hidden = true;
   stopFace();
@@ -1760,7 +1789,7 @@ $('interaction').onchange = () => {
   velocity.set(0, 0, 0);
   resetFollowers();
   syncInteraction();
-  if (running && interaction === 'follow') updateFollowers(performance.now());
+  if (running && (interaction === 'follow'||interaction==='physics')) updateFollowers(performance.now());
 };
 syncInteraction();
 $('handLimit').onchange = () => {
@@ -1988,7 +2017,7 @@ $('cameraView').onclick=()=>{
  stagePaintCount=renderCount=detectCount=0;metricTime=performance.now();inputWidthChanged=0;lastInputMode='';
  syncInteraction();
  if(stageCameraMode){clearStageImage('Preparando proteção facial…');if(running){stageFallback();startFace()}else if(!busy)$('start').click()}
- else{startFace();resetFollowers();if(running&&interaction==='follow')updateFollowers(performance.now())}
+ else{startFace();resetFollowers();if(running&&(interaction==='follow'||interaction==='physics'))updateFollowers(performance.now())}
  visualDirty=true;
 };
 let currentTheme = 'dark';
@@ -2038,7 +2067,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     renderer.domElement.setPointerCapture(e.pointerId);
     return;
   }
-  if (interaction === 'follow' || manual || e.button !== 0) return;
+  if (interaction !== 'grab' || manual || e.button !== 0) return;
   const p = pointer(e);
   if (!hit(p)) return;
   session = null;
@@ -2078,6 +2107,7 @@ for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
 renderer.domElement.addEventListener(
   'wheel',
   (e) => {
+    if(interaction==='physics')return;
     if (interaction === 'follow') {
       if (handModel !== 'cube') {
         e.preventDefault();
@@ -2122,7 +2152,7 @@ function loop(now) {
     1 - Math.abs(cube.quaternion.dot(target.q)) > 0.000001 ||
     Math.abs(cube.scale.x - target.s) > 0.001;
   if (
-    moving ||
+    physicalSelected() || moving ||
     visualDirty ||
     manual ||
     settling ||
@@ -2133,6 +2163,10 @@ function loop(now) {
         followers.some((f) => f.alpha > 0.015 && f.g.visible)))
   ) {
     renderFollowers(now, dt, k);
+    if(physicalSelected()&&physicalLab){
+      const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&!h.missing);return hand&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points}]:[]}):[];
+      physicsState(physicalLab.update(dt,inputs));
+    }
     cube.position.lerp(displayTarget, k);
     cube.quaternion.slerp(target.q, k);
     cube.scale.lerp(scaleVec.setScalar(target.s), k);
@@ -2144,7 +2178,7 @@ function loop(now) {
     shadow.position.z = cube.position.z;
     shadow.scale.setScalar(cube.scale.x);
     cursors.forEach((c, i) => {
-      if (interaction === 'follow') {
+      if (interaction !== 'grab') {
         c.visible = false;
         return;
       }
