@@ -5,6 +5,24 @@ const anchors=[0,5,9,13,17];
 const valid=a=>a?.length===21&&a.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z));
 function mean(points){return anchors.reduce((sum,i)=>sum.map((v,k)=>v+points[i][k]/anchors.length),[0,0,0])}
 function dist(a,b){return Math.hypot(...a.map((v,i)=>v-b[i]))}
+// Estimate the apparent scale using the projected metric palm, not raw palm width alone.
+ // Rotation changes projected width; using corresponding 3D landmark X/Y distances
+ // reduces false depth motion when a hand turns edge-on.
+export function depthSignal(hand,aspect){
+ const a=hand.landmarks,m=hand.worldLandmarks;
+ if(!valid(a)||!valid(m)||!(aspect>0))return hand.palm;
+ const size=(dist([m[0].x,m[0].y,m[0].z],[m[9].x,m[9].y,m[9].z])+dist([m[5].x,m[5].y,m[5].z],[m[17].x,m[17].y,m[17].z]))*.5;
+ if(!(size>.012&&size<.25))return hand.palm;
+ const ratios=[];
+ for(const [i,j] of [[0,5],[0,9],[0,13],[0,17],[5,17],[5,13],[9,17]]){
+  const projected=Math.hypot(m[i].x-m[j].x,m[i].y-m[j].y);
+  const image=Math.hypot((a[i].x-a[j].x)*aspect,a[i].y-a[j].y);
+  if(projected>size*.24&&image>.012)ratios.push(image*size/projected);
+ }
+ if(ratios.length<3)return hand.palm;
+ ratios.sort((a,b)=>a-b);const median=ratios[ratios.length>>1];
+ return clamp(median,hand.palm*.65,hand.palm*1.65);
+}
 export function physicalPose(hand,reference,aspect){
  if(!hand||!valid(hand.landmarks)||![hand.palm,hand.centerU,hand.centerV,reference,aspect].every(Number.isFinite)||hand.palm<=0||aspect<=0)return null;
  const a=hand.landmarks,metric=valid(hand.worldLandmarks);
@@ -14,7 +32,7 @@ export function physicalPose(hand,reference,aspect){
  const size=(dist(source[0],source[9])+dist(source[5],source[17]))*.5;
  if(size<1e-5||!Number.isFinite(size))return null;
  const middle=mean(source),scale=LAB.palmSize/size;
- const depth=clamp(Math.log(hand.palm/Math.max(.025,reference))*2.65,-LAB.depth,LAB.depth);
+ const depth=clamp(Math.log((hand.depthScale??depthSignal(hand,aspect))/Math.max(.025,reference))*2.65,-LAB.depth,LAB.depth);
  // Fixed interaction rectangle in world units, independent of the render camera and its aspect ratio.
  const u=clamp(hand.centerU,.015,.985),v=clamp(hand.centerV,.015,.985);
  const root=[(u-.5)*LAB.width,LAB.centerY+(.5-v)*LAB.height,depth];
