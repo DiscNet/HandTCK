@@ -229,7 +229,8 @@ export function makeAnatomy(T, scene, slot) {
   const vec = () => new T.Vector3(),
     cage = new Float32Array(n * 3),
     mid = new Float32Array(coarse.count * 3);
-  const side = slot === 0 ? -1 : 1;
+  // Unmirrored camera coordinates: left and right retain their anatomical chirality.
+  const side = slot === 0 ? 1 : -1;
   // Vertex normals and per-vertex occlusion hints give the creases depth without shadow maps.
   const tone = new Float32Array(cage.length).fill(1);
   const shade = (i, v) => tone.fill(v, i * 3, i * 3 + 3);
