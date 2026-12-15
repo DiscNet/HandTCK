@@ -1,5 +1,5 @@
 // Camera-independent interaction coordinates. Only webcam measurements enter this mapping.
-export const LAB = Object.freeze({width:5.8,height:3.65,centerY:.18,floorY:-1.10,depth:2.6,palmSize:.60,mapWidth:4.55,mapDepth:3.85,cubeHalf:.25,pedestalTop:-.36,pedestalHalf:.53});
+export const LAB = Object.freeze({width:5.8,height:3.65,centerY:.18,floorY:-1.10,depth:2.6,palmSize:.60,mapWidth:4.55,mapDepth:3.85,cubeHalf:.18,pedestalTop:-.36,pedestalHalf:.53});
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const anchors=[0,5,9,13,17];
 const valid=a=>a?.length===21&&a.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z));
