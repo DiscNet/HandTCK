@@ -8,8 +8,8 @@ export function matchTracks(candidates, previous, aspect, now) {
       const dx = (f.centerU - h.centerU - (h.vx || 0) * elapsed) * aspect;
       const dy = f.centerV - h.centerV - (h.vy || 0) * elapsed;
       const dist = Math.hypot(dx, dy);
-      const gate = cap(h.palm * 1.85 + elapsed * 0.0016, 0.19, 0.56);
-      const labelCost = label && h.label && label !== h.label ? 0.22 * (confidence || 0.55) : 0;
+      const gate = cap(h.palm * 2.05 + elapsed * 0.0018, 0.23, 0.63);
+      const labelCost = label && h.label && label !== h.label ? 0.14 * (confidence || 0.55) : 0;
       const sizeCost = 0.082 * Math.abs(Math.log(f.palm / h.palm));
       return dist > gate ? Infinity : dist + labelCost + sizeCost + (h.missing ? .025 : 0);
     }),
@@ -25,7 +25,7 @@ export function matchTracks(candidates, previous, aspect, now) {
     }
     for (let k = 0; k < previous.length; k++)
       if (!(mask & (1 << k))) scan(i + 1, mask | (1 << k), score + costs[i][k], ids.concat(k));
-    scan(i + 1, mask, score + 0.48, ids.concat(-1));
+    scan(i + 1, mask, score + 0.60, ids.concat(-1));
   }
   scan(0, 0, 0, []);
   const assigned = new Map();
@@ -37,10 +37,12 @@ export function matchTracks(candidates, previous, aspect, now) {
 export function widthFor(quality, ms, count, small, last) {
   if (quality === 'fast') return 320;
   if (quality === 'high') return 640;
-  if (ms > 81) return 320;
-  if (ms > 50) return 384;
-  if (ms > 38) return Math.min(last, 448);
-  if ((!count || small) && ms < 28) return 576;
+  // Preserve detail for tiny or temporarily lost hands when the device has headroom.
+  if (ms > 95) return 320;
+  if (ms > 65) return 384;
+  if ((!count || small) && ms <= 42) return 576;
+  if ((!count || small) && ms <= 65) return 448;
+  if (ms > 42) return Math.min(last, 448);
   if (ms < 31) return 480;
   return last;
 }
@@ -158,8 +160,8 @@ export function stableDepth(raw,old,t){
  if(!old||t-old.t>450||t<=old.t)return {t,value:x,raw:x,velocity:0,pending:null};
  const dt=cap((t-old.t)/1000,.008,.2);
  let sample=x,pending=null;
- if(Math.abs(x-old.value)>.34){
-  if(old.pending===null||Math.abs(old.pending-x)>.18){pending=x;sample=old.value;}
+ if(Math.abs(x-old.raw)>.34){
+  if(old.pending===null||Math.abs(old.pending-x)>.18){pending=x;sample=old.raw;}
  }
  const a=(f)=>1/(1+1/(2*Math.PI*f*dt));
  const velocity=old.velocity+( (sample-old.raw)/dt-old.velocity)*a(3);
@@ -177,4 +179,34 @@ export function stabilizePhysical(rig,points){
   lengths[i]=ref+(bounded-ref)*.035;
   p.sub(parent).multiplyScalar((ref*.70+bounded*.30)/d).add(parent);
  }
+}
+
+// Filter rigid translation, observed scale and dimensionless joint offsets separately.
+// This preserves free proportions and coherent movement instead of stretching the hand
+// when different joints happen to receive different smoothing coefficients.
+const palmIds=[0,5,9,13,17];
+export function smoothPhysicalPose(points,previous,t,smooth=.2){
+ const root=[0,0,0];
+ for(const i of palmIds){root[0]+=points[i].x/5;root[1]+=points[i].y/5;root[2]+=points[i].z/5}
+ const xyz=p=>[p.x,p.y,p.z],distance=(a,b)=>Math.hypot(...a.map((v,k)=>v-b[k]));
+ const scale=Math.max(.001,(distance(xyz(points[0]),xyz(points[9]))+distance(xyz(points[5]),xyz(points[17])))*.5);
+ const shape=points.map(p=>xyz(p).map((v,k)=>(v-root[k])/scale));
+ if(!previous||t<=previous.t||t-previous.t>450)return {t,root,scale,shape,rawRoot:root,rawScale:scale,rawShape:shape,velocity:[0,0,0],scaleSpeed:0};
+ const dt=cap((t-previous.t)/1000,.008,.25),a=f=>1-Math.exp(-2*Math.PI*f*dt);
+ const mix=(v,w,k)=>v+(w-v)*k;
+ const velocity=root.map((v,k)=>mix(previous.velocity[k],(v-previous.rawRoot[k])/dt,a(4)));
+ const rootRate=cap(3.6-smooth*1.4+Math.hypot(...velocity)*2.8,2,30);
+ const filteredRoot=root.map((v,k)=>mix(previous.root[k],v,a(rootRate)));
+ const scaleSpeed=mix(previous.scaleSpeed,Math.log(scale/previous.rawScale)/dt,a(4));
+ const filteredScale=Math.exp(mix(Math.log(previous.scale),Math.log(scale),a(cap(3.2-smooth+Math.abs(scaleSpeed)*2,2,24))));
+ const filteredShape=shape.map((p,i)=>{
+  const speed=distance(p,previous.rawShape[i])/dt;
+  const cutoff=cap(4.2-smooth*1.6+speed*.95,2.5,27);
+  return p.map((v,k)=>mix(previous.shape[i][k],v,a(cutoff)));
+ });
+ return {t,root:filteredRoot,scale:filteredScale,shape:filteredShape,rawRoot:root,rawScale:scale,rawShape:shape,velocity,scaleSpeed};
+}
+export function writePhysicalPose(state,points){
+ for(let i=0;i<21;i++)points[i].set(...state.shape[i].map((v,k)=>state.root[k]+v*state.scale));
+ return points;
 }
