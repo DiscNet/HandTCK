@@ -124,8 +124,9 @@ function updateFollowers(now){
 const fingerChains=[[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]];
 const handBones=[[0,1],...fingerChains.flatMap(c=>[[c[0],c[1]],[c[1],c[2]],[c[2],c[3]]])];
 const jointIds=[2,3,4,6,7,8,10,11,12,14,15,16,18,19,20];
-const blockCount=1+handBones.length+jointIds.length;
-const unitBlock=new T.BoxGeometry(1,1,1);
+const palmCount=6,blockCount=palmCount+handBones.length+jointIds.length;
+// Small beveled edges preserve the block aesthetic while catching light at articulated joints.
+const shape=new T.Shape();shape.moveTo(-.43,-.43);shape.lineTo(.43,-.43);shape.lineTo(.43,.43);shape.lineTo(-.43,.43);shape.closePath();const unitBlock=new T.ExtrudeGeometry(shape,{depth:.86,bevelEnabled:true,bevelThickness:.07,bevelSize:.07,bevelSegments:1,steps:1,curveSegments:1});unitBlock.translate(0,0,-.43);unitBlock.computeVertexNormals();
 const blockMat=new T.MeshLambertMaterial({color:0xffffff});
 scene.add(new T.HemisphereLight(0xffffff,0x77849c,2.0));
 const handKey=new T.DirectionalLight(0xfff5e8,1.6);handKey.position.set(-3,5,8);scene.add(handKey);
@@ -140,12 +141,28 @@ function restPose(slot){
 }
 function makeVoxel(slot){
  const mesh=new T.InstancedMesh(unitBlock,blockMat,blockCount);mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
- const palette=slot===0?[0x4b82e9,0x79aaff,0x3665c7,0xa5c9ff]:[0xe96326,0xff9859,0xc74e20,0xffbb8d];
- for(let i=0;i<blockCount;i++)mesh.setColorAt(i,new T.Color(palette[i===0?0:i<=handBones.length?1+(i%2):3]));
+ const palette=slot===0?[0x356dd8,0x5b94fa,0x467de4,0x9ac2ff]:[0xd95320,0xf47c38,0xe96b2b,0xffb482];
+ for(let i=0;i<blockCount;i++){const color=i<palmCount?(i===0?0:i===5?2:1):i<palmCount+handBones.length?((i-palmCount)%3===2?3:2):1;mesh.setColorAt(i,new T.Color(palette[color]))}
  mesh.instanceColor.needsUpdate=true;scene.add(mesh);
- return {slot,mesh,id:null,history:[],lastSeen:0,visible:false,alpha:1,points:Array.from({length:21},()=>V()),goal:Array.from({length:21},()=>V()),ready:false,baseline:0,lastCenter:V(),root:V(),lastSize:0,previewAspect:0};
+ return {slot,mesh,id:null,history:[],lastSeen:0,visible:false,alpha:1,points:Array.from({length:21},()=>V()),goal:Array.from({length:21},()=>V()),ready:false,baseline:0,lastCenter:V(),root:V(),lastSize:0,previewAspect:0,filter:null,palmWidth:0};
 }
 const voxelHands=[makeVoxel(0),makeVoxel(1)];
+// One Euro filters with actual capture intervals: independent filtered velocity and position per joint.
+function euroAlpha(cutoff,dt){return 1/(1+1/(2*Math.PI*cutoff*dt))}
+function filterPose(rig,pts,t){
+ if(!rig.filter||t-rig.filter.t>350||t<=rig.filter.t){rig.filter={t,raw:pts.map(p=>p.clone()),value:pts.map(p=>p.clone()),speed:pts.map(()=>V())};return pts}
+ const f=rig.filter,dt=clamp((t-f.t)/1000,.008,.25),dAlpha=euroAlpha(4,dt);
+ const smooth=Number(ui.smooth.value)/100;
+ for(let i=0;i<21;i++){
+  tempA.copy(pts[i]).sub(f.raw[i]).multiplyScalar(1/dt);
+  f.speed[i].lerp(tempA,dAlpha);
+  // The wrist/palm has slightly more damping than the faster finger joints.
+  const base=(i===0||[5,9,13,17].includes(i)?2.8:3.5)-smooth*1.1;
+  const cutoff=clamp(base+f.speed[i].length()*(1.5-smooth*.45),1.7,28);
+  f.value[i].lerp(pts[i],euroAlpha(cutoff,dt));f.raw[i].copy(pts[i]);pts[i].copy(f.value[i]);
+ }
+ f.t=t;return pts;
+}
 // Timestamped pose samples. Interpolate every joint in the render clock, rather than snapping at inference rate.
 function samplePose(history,t,out){
  const n=history.length;if(!n)return false;
@@ -153,10 +170,10 @@ function samplePose(history,t,out){
  if(t>=history[n-1].t){b=history[n-1];a=history[Math.max(0,n-2)]}
  else for(let i=1;i<n;i++){b=history[i];if(t<=b.t){a=history[i-1];break}}
  const span=Math.max(1,b.t-a.t),u=a===b?0:clamp((t-a.t)/span,0,1);
- const extra=a===b?0:Math.min(75,Math.max(0,t-b.t));
+ const extra=a===b?0:Math.min(60,Math.max(0,t-b.t));
  for(let i=0;i<21;i++){
   out[i].copy(a.points[i]).lerp(b.points[i],u);
-  if(extra){tempA.copy(b.points[i]).sub(a.points[i]).multiplyScalar(extra/span);if(tempA.length()>.16)tempA.setLength(.16);out[i].add(tempA)}
+  if(extra){const decay=1-Math.max(0,t-b.t-60)/100;tempA.copy(b.points[i]).sub(a.points[i]).multiplyScalar(extra/span*Math.max(0,decay));if(tempA.length()>.20)tempA.setLength(.20);out[i].add(tempA)}
  }
  return true;
 }
@@ -176,18 +193,18 @@ function buildPose(h,rig){
 }
 function recordVoxel(h,now){
  const rig=voxelHands[h.slot];if(!rig)return;
- if(rig.id!==h.id){rig.id=h.id;rig.history.length=0;rig.ready=false;rig.baseline=0;rig.alpha=0}
+ if(rig.id!==h.id){rig.id=h.id;rig.history.length=0;rig.ready=false;rig.baseline=0;rig.alpha=0;rig.filter=null;rig.palmWidth=0}
  rig.previewAspect=0;const pts=buildPose(h,rig);if(!pts)return;
- const last=rig.history.at(-1);
+ const t=h.captureTime||now,last=rig.history.at(-1);
  // Discard only near-duplicate timestamps, not movement.
- if(last&&now<=last.t)return;
- if(last&&(h.wasMissing||now-last.t>gracePeriod())){rig.history.length=0}
- rig.history.push({t:now,points:pts});
+ if(last&&t<=last.t)return;
+ if(last&&(h.wasMissing||t-last.t>gracePeriod())){rig.history.length=0;rig.filter=null}
+ filterPose(rig,pts,t);rig.history.push({t,points:pts});
  while(rig.history.length>5)rig.history.shift();
  rig.lastSeen=now;rig.visible=true;
 }
 function resetVoxels(){
- for(const rig of voxelHands){rig.id=null;rig.history.length=0;rig.ready=false;rig.baseline=0;rig.lastSeen=0;rig.visible=false;rig.alpha=running?0:1;rig.mesh.visible=false}
+ for(const rig of voxelHands){rig.id=null;rig.history.length=0;rig.ready=false;rig.baseline=0;rig.filter=null;rig.palmWidth=0;rig.lastSeen=0;rig.visible=false;rig.alpha=running?0:1;rig.mesh.visible=false}
  visualDirty=true;
 }
 function putBlock(rig,index,center,q,sx,sy,sz,alpha){
@@ -195,20 +212,42 @@ function putBlock(rig,index,center,q,sx,sy,sz,alpha){
 }
 function drawVoxel(rig,alpha){
  const p=rig.points;let index=0;
- // Palm oriented by wrist and knuckles. The individual phalanges are independent rigid blocks.
- tempA.copy(p[5]).add(p[9]).add(p[13]).add(p[17]).multiplyScalar(.25);
- const width=Math.max(.08,p[5].distanceTo(p[17])),length=Math.max(.08,tempA.distanceTo(p[0]));
- tempX.copy(p[17]).sub(p[5]).normalize();tempY.copy(tempA).sub(p[0]).normalize();tempZ.crossVectors(tempX,tempY).normalize();
+ const knuckle=tempA.copy(p[5]).add(p[9]).add(p[13]).add(p[17]).multiplyScalar(.25);
+ const measuredWidth=Math.max(.08,p[5].distanceTo(p[17])),length=Math.max(.08,knuckle.distanceTo(p[0]));
+ // The hand may turn edge-on; constrain dimensions to a stable palm aspect instead of collapsing.
+ const targetWidth=clamp(measuredWidth,length*.57,length*1.24);
+ rig.palmWidth=rig.palmWidth?T.MathUtils.lerp(rig.palmWidth,targetWidth,.25):targetWidth;
+ const width=rig.palmWidth;
+ tempX.copy(p[17]).sub(p[5]).normalize();tempY.copy(knuckle).sub(p[0]).normalize();tempZ.crossVectors(tempX,tempY).normalize();
  if(tempZ.lengthSq()<.1){tempX.set(1,0,0);tempY.set(0,1,0);tempZ.set(0,0,1)}else tempX.crossVectors(tempY,tempZ).normalize();
- tempQuat.setFromRotationMatrix(basisMat.makeBasis(tempX,tempY,tempZ));
- tempB.copy(p[0]).lerp(tempA,.54);
- putBlock(rig,index++,tempB,tempQuat,width*1.26,length*1.12,width*.34,alpha);
- for(const [a,b] of handBones){
-  tempA.copy(p[b]).sub(p[a]);const len=Math.max(.014,tempA.length());tempQuat.setFromUnitVectors(axisY,tempA.normalize());tempB.copy(p[a]).lerp(p[b],.5);
-  const thick=width*(a<5?.245:a>=17?.175:.205);
-  putBlock(rig,index++,tempB,tempQuat,thick,len*1.05,thick,alpha);
+ const normal=tempC.copy(tempZ),palmSide=tempX.clone(),palmQ=tempQuat.setFromRotationMatrix(basisMat.makeBasis(tempX,tempY,tempZ)).clone();
+ // Compact lower palm, four separately aligned metacarpal plates and a wrist cuff.
+ tempB.copy(p[0]).lerp(knuckle,.33);putBlock(rig,index++,tempB,palmQ,width*.87,length*.69,width*.32,alpha);
+ for(const j of [5,9,13,17]){
+  const fingerWidth=width*(j===17?.26:.32);
+  tempB.copy(p[0]).lerp(p[j],.39);tempB.addScaledVector(palmSide,(j===5?-.13:j===9?-.045:j===13?.045:.13)*width);
+  tempY.copy(p[j]).sub(tempB);const len=Math.max(.05,tempY.length());tempY.normalize();tempX.crossVectors(tempY,normal).normalize();tempZ.crossVectors(tempX,tempY).normalize();
+  if(tempX.lengthSq()<.1)tempQuat.copy(palmQ);else tempQuat.setFromRotationMatrix(basisMat.makeBasis(tempX,tempY,tempZ));
+  tempB.lerp(p[j],.5);putBlock(rig,index++,tempB,tempQuat,fingerWidth,len*1.14,width*.29,alpha);
  }
- for(const j of jointIds){const widthFactor=j<5?.23:j>=18?.17:.195;const w=width*widthFactor;tempQuat.identity();putBlock(rig,index++,p[j],tempQuat,w,w,w,alpha)}
+ tempB.copy(p[0]).lerp(knuckle,-.055);putBlock(rig,index++,tempB,palmQ,width*.66,length*.23,width*.29,alpha);
+ // A stable roll reference from the palm avoids independent blocks flipping around the finger axis.
+ for(const [a,b] of handBones){
+  tempA.copy(p[b]).sub(p[a]);const len=Math.max(.014,tempA.length());tempY.copy(tempA).normalize();tempX.crossVectors(tempY,normal).normalize();
+  if(tempX.lengthSq()<.05)tempQuat.setFromUnitVectors(axisY,tempY);else{tempZ.crossVectors(tempX,tempY).normalize();tempQuat.setFromRotationMatrix(basisMat.makeBasis(tempX,tempY,tempZ))}
+  tempB.copy(p[a]).lerp(p[b],.5);
+  const segment=a===0?0:a<5?a-1:(a-5)%4;
+  const taper=[1,.85,.70][Math.min(2,segment)];
+  const thick=width*(a<5?.29:a>=17?.22:.25)*taper;
+  putBlock(rig,index++,tempB,tempQuat,thick,len*1.12,thick*.88,alpha);
+ }
+ for(const j of jointIds){
+  const stage=j<5?j-2:(j-6)%4;
+  const w=width*(j<5?.23:j>=18?.17:.20)*(stage===2?.8:1);
+  const prev=j-1;tempY.copy(p[j]).sub(p[prev]).normalize();tempX.crossVectors(tempY,normal).normalize();
+  if(tempX.lengthSq()<.05)tempQuat.copy(palmQ);else{tempZ.crossVectors(tempX,tempY).normalize();tempQuat.setFromRotationMatrix(basisMat.makeBasis(tempX,tempY,tempZ))}
+  putBlock(rig,index++,p[j],tempQuat,w,w*.79,w*.84,alpha);
+ }
  rig.mesh.instanceMatrix.needsUpdate=true;
 }
 function renderVoxels(now,dt){
@@ -223,12 +262,12 @@ function renderVoxels(now,dt){
     const pts=buildPose({landmarks:a,centerU,centerV,palm:.1},rig);
     pts.forEach((p,i)=>rig.points[i].copy(p));rig.ready=true;rig.alpha=1}
   }else if(active){
-   const delay=clamp(samplePeriod*.88,30,175);
+   const delay=clamp(samplePeriod*.55+Math.min(35,frameCost*.24),24,95);
    if(samplePose(rig.history,now-delay,rig.goal)){
     if(!rig.ready){rig.goal.forEach((p,i)=>rig.points[i].copy(p));rig.ready=true}
     else {
      // Less filtering during fast motion, more when stationary: no long double smoothing.
-     for(let i=0;i<21;i++){const d=rig.points[i].distanceTo(rig.goal[i]);const rate=clamp(23+(d*35)-Number(ui.smooth.value)*.105,13,50);rig.points[i].lerp(rig.goal[i],1-Math.exp(-dt*rate))}
+     for(let i=0;i<21;i++){const d=rig.points[i].distanceTo(rig.goal[i]);const rate=clamp(42+(d*45)-Number(ui.smooth.value)*.12,25,75);rig.points[i].lerp(rig.goal[i],1-Math.exp(-dt*rate))}
     }
    }
   }
@@ -263,11 +302,11 @@ function syncInteraction(){
 
 function world(u,v,z=0){ray.setFromCamera(new T.Vector2(u*2-1,1-v*2),cam);plane.constant=-z;return ray.ray.intersectPlane(plane,V())||V()}
 function project(p){const v=p.clone().project(cam);return {u:(v.x+1)/2,v:(1-v.y)/2}}
-function resize(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();if(typeof voxelHands!=='undefined'){if(running&&interaction==='follow'){for(const f of followers)f.history.length=0;for(const rig of voxelHands){rig.history.length=0;rig.ready=false}updateFollowers(performance.now())}else for(const rig of voxelHands)rig.ready=false}visualDirty=true}
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();if(typeof voxelHands!=='undefined'){if(running&&interaction==='follow'){for(const f of followers)f.history.length=0;for(const rig of voxelHands){rig.history.length=0;rig.filter=null;rig.ready=false}updateFollowers(performance.now())}else for(const rig of voxelHands)rig.ready=false}visualDirty=true}
 new ResizeObserver(resize).observe(stage);resize();
 function status(s,grab=false){if(gestureText===s)return;gestureText=s;$('tracking').textContent=s;$('dot').className='dot'+(grab?' grab':running?' live':'')}
 function reset(){resetFollowers();requireOpen=tracked.some(h=>h.grip!=='open');velocity.set(0,0,0);motionSession=null;previousSampleTime=0;visualDirty=true;session=null;manual=null;target={p:V(),q:initialQ.clone(),s:1};tracked.forEach(h=>{h.pinched=false;h.blocked=h.grip!=='open'})}
-$('reset').onclick=reset;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelector('.modes').style.setProperty('--slot',String(['move','rotate','scale'].indexOf(mode)));session=null;manual=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('modeLabel').textContent=modeNames[mode];$('instructions').textContent=interaction==='follow'?followHints[mode]:modeHints[mode];if(interaction==='follow'&&running){for(const f of followers){f.last=0;f.history.length=0;f.vel.set(0,0,0)}for(const rig of voxelHands){rig.history.length=0}updateFollowers(performance.now())}});
+$('reset').onclick=reset;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelector('.modes').style.setProperty('--slot',String(['move','rotate','scale'].indexOf(mode)));session=null;manual=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('modeLabel').textContent=modeNames[mode];$('instructions').textContent=interaction==='follow'?followHints[mode]:modeHints[mode];if(interaction==='follow'&&running){for(const f of followers){f.last=0;f.history.length=0;f.vel.set(0,0,0)}for(const rig of voxelHands){rig.history.length=0;rig.filter=null}updateFollowers(performance.now())}});
 const dist=(a,b)=>Math.hypot((a.x-b.x)*ratio,a.y-b.y,(a.z-b.z)*.4);
 const connections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[17,0]];
 function draw(sets,slots=[]){if(!ctx||!preview)return;const vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)return;const w=Math.min(360,vw),h=Math.round(w*vh/vw);if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h}ctx.clearRect(0,0,w,h);sets.forEach((a,i)=>{ctx.strokeStyle=(slots[i]??i)===1?'#ff8c49':'#80b4ff';ctx.fillStyle='#fff';ctx.lineWidth=Math.max(2,w/220);ctx.lineCap='round';ctx.beginPath();for(const [j,k] of connections){ctx.moveTo(a[j].x*w,a[j].y*h);ctx.lineTo(a[k].x*w,a[k].y*h)}ctx.stroke();ctx.beginPath();for(const p of a){const rad=Math.max(1.5,w/180);ctx.moveTo(p.x*w+rad,p.y*h);ctx.arc(p.x*w,p.y*h,rad,0,Math.PI*2)}ctx.fill()})}
@@ -335,7 +374,7 @@ function expireHands(now){
  tracked=tracked.filter(h=>now-h.lastSeen<=gracePeriod());
  if(tracked.length!==before){if(interaction==='follow')updateFollowers(now);if(session&&session.ids.some(id=>!tracked.some(h=>h.id===id))){session=null;motionSession=null;velocity.set(0,0,0);requireOpen=true;status('Rastreamento perdido');hint('Mostre a mão aberta para agarrar novamente.')}setText(ui.hands,String(tracked.filter(h=>!h.missing).length));updateGestureReadout();visualDirty=true}
 }
-function updateHands(result){
+function updateHands(result,captureTime){
  const now=performance.now();ratio=video.videoWidth/video.videoHeight||1;
  const entries=(result.landmarks||[]).map((a,i)=>({a,i})).filter(({a})=>a?.length===21&&a.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z)));
  expireHands(now);
@@ -350,7 +389,7 @@ function updateHands(result){
   const alpha=Math.max(.82,1-Math.exp(-samplePeriod/34));
   const blocked=grip==='open'?false:(old?.blocked||requireOpen);
   const pinched=gripAllowed(grip)&&!blocked;
-  next.push({...state,landmarks:a,id:old?.id||Symbol(),slot:old?.slot??null,wasMissing:!!old?.missing,label:label||old?.label||'',u:old&&!changed?T.MathUtils.lerp(old.u,anchor.u,alpha):anchor.u,v:old&&!changed?T.MathUtils.lerp(old.v,anchor.v,alpha):anchor.v,centerU:f.centerU,centerV:f.centerV,palm:old?T.MathUtils.lerp(old.palm,f.palm,.65):f.palm,pinched,blocked,q:palmQ(a),lastSeen:now,missing:false,changed});
+  next.push({...state,captureTime,landmarks:a,id:old?.id||Symbol(),slot:old?.slot??null,wasMissing:!!old?.missing,label:label||old?.label||'',u:old&&!changed?T.MathUtils.lerp(old.u,anchor.u,alpha):anchor.u,v:old&&!changed?T.MathUtils.lerp(old.v,anchor.v,alpha):anchor.v,centerU:f.centerU,centerV:f.centerV,palm:old?T.MathUtils.lerp(old.palm,f.palm,.65):f.palm,pinched,blocked,q:palmQ(a),lastSeen:now,missing:false,changed});
  }
  // Keep an existing grab through short occlusions; never initiate a grab from stale landmarks.
  for(const h of prev)if(!used.has(h)&&(interaction==='follow'||session?.ids.includes(h.id))&&now-h.lastSeen<=gracePeriod())next.push({...h,missing:true,changed:false});
@@ -362,13 +401,13 @@ function gesture(){if(manual)return;if(session&&session.ids.some(id=>tracked.som
 if(b){const mid={u:(a.u+b.u)/2,v:(a.v+b.v)/2},vec=V((b.u-a.u)*cam.aspect,a.v-b.v,0);const angle=Math.atan2(vec.y,vec.x)-Math.atan2(s.vec.y,s.vec.x);target.p.copy(s.p).add(world(mid.u,mid.v,s.p.z).sub(world(s.u,s.v,s.p.z)));target.s=clamp(s.s*vec.length()/Math.max(.04,s.vec.length()),.45,2.2);target.q.copy(Q().setFromAxisAngle(V(0,0,1),angle)).multiply(s.q);status('Duas mãos · transformação',true);hint('Afaste para ampliar, gire ou desloque as duas mãos.')}
 else{const du=a.u-s.u,dv=a.v-s.v;if(mode==='move'){const z=$('depth').checked?clamp(s.p.z+Math.log(a.palm/s.palm)*2.2,-2,2.2):s.p.z;target.p.copy(s.p).add(world(a.u,a.v,z).sub(world(s.u,s.v,z)));target.p.z=z}else if(mode==='rotate'){const wrist=a.q.clone().multiply(s.handQ.clone().invert());target.q.copy(Q().setFromEuler(new T.Euler(dv*2.5,du*3,0))).multiply(wrist).multiply(s.q)}else target.s=clamp(s.s*Math.exp(-dv*3),.45,2.2);status(a.grip==='fist'?'Mão fechada · cubo seguro':'Pinça · cubo seguro',true);hint(modeHints[mode])}bound()}
 function bound(){const half=1.65*target.s*.87;const viewportHeight=2*Math.tan(T.MathUtils.degToRad(cam.fov/2))*(cam.position.z-target.p.z);const viewportWidth=viewportHeight*cam.aspect;target.p.x=clamp(target.p.x,-Math.max(.2,viewportWidth/2-half*.65),Math.max(.2,viewportWidth/2-half*.65));target.p.y=clamp(target.p.y,-Math.min(2.5-half*.5,viewportHeight/2),Math.max(.3,viewportHeight/2-half*.5))}
-async function initLocalTracker(token){if(landmarker)return;const {HandLandmarker,FilesetResolver}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs');const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');const config={baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:preferredDelegate},runningMode:'VIDEO',numHands:handLimit,minHandDetectionConfidence:.55,minHandPresenceConfidence:.45,minTrackingConfidence:.4};let instance;try{instance=await HandLandmarker.createFromOptions(files,config)}catch(e){if(config.baseOptions.delegate==='CPU')throw e;config.baseOptions.delegate='CPU';instance=await HandLandmarker.createFromOptions(files,config)}if(token!==generation){instance.close();return}landmarker=instance;actualDelegate=config.baseOptions.delegate}
+async function initLocalTracker(token){if(landmarker)return;const {HandLandmarker,FilesetResolver}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs');const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');const config={baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:preferredDelegate},runningMode:'VIDEO',numHands:handLimit,minHandDetectionConfidence:.45,minHandPresenceConfidence:.40,minTrackingConfidence:.40};let instance;try{instance=await HandLandmarker.createFromOptions(files,config)}catch(e){if(config.baseOptions.delegate==='CPU')throw e;config.baseOptions.delegate='CPU';instance=await HandLandmarker.createFromOptions(files,config)}if(token!==generation){instance.close();return}landmarker=instance;actualDelegate=config.baseOptions.delegate}
 function stop(){stopFace();requireOpen=false;if(frameCallback&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(frameCallback);frameCallback=0;velocity.set(0,0,0);motionSession=null;previousSampleTime=lastResultAt=0;generation++;running=false;busy=false;clearTimeout(frameTimer);clearTimeout(frameDeadline);framePending=false;workerReady=false;if(worker){worker.terminate();worker=null}if(landmarker){try{landmarker.close()}catch{}landmarker=null}visualDirty=true;setText(ui.engine,'Motor em repouso');if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;tracked=[];session=null;resetFollowers();followers.forEach(f=>setFollowStatus(f,false));updateGestureReadout();ctx?.clearRect(0,0,overlay.width,overlay.height);cursors.forEach(c=>c.visible=false);$('camera').classList.remove('active');$('hands').textContent='0';$('hz').textContent='—';$('camState').textContent='Desligada';$('startText').textContent='Ativar câmera';$('start').disabled=false;status('Modo manual');syncInteraction()}
-$('start').disabled=false;$('startText').textContent='Ativar câmera';$('start').onclick=async()=>{if(running){stop();return}if(busy)return;const token=++generation;busy=true;$('start').disabled=true;$('error').textContent='';$('startText').textContent='Iniciando…';$('camState').textContent='Preparando';try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('HTTPS');const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:mobile?320:480},height:{ideal:mobile?240:360},frameRate:{ideal:30,max:30}},audio:false});if(token!==generation){s.getTracks().forEach(t=>t.stop());return}stream=s;video.srcObject=s;await video.play();$('camera').classList.add('active');$('startText').textContent='Carregando rastreador…';await initTracker(token);if(token!==generation)return;lastVideo=-1;lastInference=0;avgInference=0;frameCost=0;samplePeriod=67;lowWindows=highWindows=0;running=true;resetFollowers();busy=false;$('start').disabled=false;$('startText').textContent='Desativar câmera';$('camState').textContent='Ativa';status('Buscando mãos');hint('Mostre as mãos à câmera.');scheduleFrame(token,0);startFace();s.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{if(stream===s){stop();$('error').textContent='A câmera foi desconectada.'}}))}catch(e){if(token!==generation)return;stop();$('error').textContent=e.name==='NotAllowedError'?'Permissão negada. Libere a câmera nas configurações do navegador.':e.name==='NotFoundError'?'Nenhuma câmera encontrada.':e.message==='HTTPS'?'A câmera requer HTTPS ou localhost.':'Não foi possível iniciar a câmera ou o modelo. Verifique a conexão e tente novamente.';console.error(e)}};
+$('start').disabled=false;$('startText').textContent='Ativar câmera';$('start').onclick=async()=>{if(running){stop();return}if(busy)return;const token=++generation;busy=true;$('start').disabled=true;$('error').textContent='';$('startText').textContent='Iniciando…';$('camState').textContent='Preparando';try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('HTTPS');const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:30,max:30}},audio:false});if(token!==generation){s.getTracks().forEach(t=>t.stop());return}stream=s;video.srcObject=s;await video.play();$('camera').classList.add('active');$('startText').textContent='Carregando rastreador…';await initTracker(token);if(token!==generation)return;lastVideo=-1;lastInference=0;avgInference=0;frameCost=0;samplePeriod=67;lowWindows=highWindows=0;running=true;resetFollowers();busy=false;$('start').disabled=false;$('startText').textContent='Desativar câmera';$('camState').textContent='Ativa';status('Buscando mãos');hint('Mostre as mãos à câmera.');scheduleFrame(token,0);startFace();s.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{if(stream===s){stop();$('error').textContent='A câmera foi desconectada.'}}))}catch(e){if(token!==generation)return;stop();$('error').textContent=e.name==='NotAllowedError'?'Permissão negada. Libere a câmera nas configurações do navegador.':e.name==='NotFoundError'?'Nenhuma câmera encontrada.':e.message==='HTTPS'?'A câmera requer HTTPS ou localhost.':'Não foi possível iniciar a câmera ou o modelo. Verifique a conexão e tente novamente.';console.error(e)}};
 async function initTracker(token){
  if(typeof Worker==='function'&&typeof createImageBitmap==='function'){
   try{
-   const w=new Worker(new URL('./tracker.worker.js?v=3',location.href));worker=w;
+   const w=new Worker(new URL('./tracker.worker.js?v=4',location.href));worker=w;
    const delegate=await new Promise((resolve,reject)=>{
     const timeout=setTimeout(()=>reject(Error('Worker timeout')),22000);
     w.onmessage=({data:m})=>{if(m.type==='ready'){clearTimeout(timeout);resolve(m.delegate)}else if(m.type==='init-error'){clearTimeout(timeout);reject(Error(m.message))}};
@@ -379,7 +418,7 @@ async function initTracker(token){
    w.onmessage=({data:m})=>{
     if(token!==generation||!running)return;
     clearTimeout(frameDeadline);framePending=false;
-    if(m.type==='result'){acceptResult(m.result,m.ms);scheduleFrame(token,Math.max(0,trackInterval-(performance.now()-lastInference)))}
+    if(m.type==='result'){acceptResult(m.result,m.ms,m.timestamp);scheduleFrame(token,Math.max(0,trackInterval-(performance.now()-lastInference)))}
     else if(m.type==='frame-error')recoverWorker(token,m.message);
    };
    w.onerror=e=>recoverWorker(token,e.message);return;
@@ -388,7 +427,7 @@ async function initTracker(token){
  if(token!==generation)return;
  await initLocalTracker(token);if(token!==generation)return;engineName='Local '+actualDelegate;trackInterval=33;
 }
-const fallbackCanvas=document.createElement('canvas'),fallbackCtx=fallbackCanvas.getContext('2d',{alpha:false});function acceptResult(result,ms){const now=performance.now();const dt=lastResultAt?now-lastResultAt:67;samplePeriod=samplePeriod*.75+Math.min(500,dt)*.25;frameCost=frameCost?frameCost*.8+(now-lastInference)*.2:now-lastInference;lastResultAt=now;avgInference=avgInference?avgInference*.82+ms*.18:ms;updateHands(result);if(session&&session===motionSession&&mode==='move'&&!manual&&previousSampleTime&&!tracked.some(h=>h.missing&&session.ids.includes(h.id))){const sec=Math.max(.016,(now-previousSampleTime)/1000);const v=target.p.clone().sub(previousTarget).multiplyScalar(1/sec);if(v.length()>12)v.setLength(12);velocity.lerp(v,.65)}else velocity.set(0,0,0);motionSession=session;previousTarget.copy(target.p);previousSampleTime=now;detectCount++}
+const fallbackCanvas=document.createElement('canvas'),fallbackCtx=fallbackCanvas.getContext('2d',{alpha:false});function acceptResult(result,ms,captureTime=lastInference){const now=performance.now();const dt=lastResultAt?now-lastResultAt:67;samplePeriod=samplePeriod*.75+Math.min(500,dt)*.25;frameCost=frameCost?frameCost*.8+(now-lastInference)*.2:now-lastInference;lastResultAt=now;avgInference=avgInference?avgInference*.82+ms*.18:ms;updateHands(result,captureTime);if(session&&session===motionSession&&mode==='move'&&!manual&&previousSampleTime&&!tracked.some(h=>h.missing&&session.ids.includes(h.id))){const sec=Math.max(.016,(now-previousSampleTime)/1000);const v=target.p.clone().sub(previousTarget).multiplyScalar(1/sec);if(v.length()>12)v.setLength(12);velocity.lerp(v,.65)}else velocity.set(0,0,0);motionSession=session;previousTarget.copy(target.p);previousSampleTime=now;detectCount++}
 async function recoverWorker(token,message){
  if(token!==generation||!running||!workerReady)return;
  console.warn('Worker interrompido',message);workerReady=false;clearTimeout(frameDeadline);clearTimeout(frameTimer);worker?.terminate();worker=null;framePending=false;
@@ -396,6 +435,14 @@ async function recoverWorker(token,message){
  catch(e){if(token===generation){stop();$('error').textContent='Rastreamento interrompido. Reinicie a câmera.'}}
 }
 function scheduleFrame(token,delay){clearTimeout(frameTimer);if(!running||token!==generation)return;if(frameCallback&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(frameCallback);frameCallback=0;const next=()=>{if(!running||token!==generation)return;if(typeof video.requestVideoFrameCallback==='function'&&(video.readyState<2||video.currentTime===lastVideo)){frameCallback=video.requestVideoFrameCallback(()=>{frameCallback=0;captureFrame(token)})}else captureFrame(token)};if(delay>1)frameTimer=setTimeout(next,delay);else next()}
+// Prioritize visibility of small/partially occluded hands without permanently increasing load.
+function trackingWidth(){
+ if(quality==='fast')return 320;if(quality==='high')return 640;
+ const visible=tracked.filter(h=>!h.missing);
+ const small=visible.some(h=>h.palm<.075);
+ if(!visible.length||small)return avgInference>140?384:480;
+ return avgInference>95?320:400;
+}
 async function captureFrame(token){
  if(token!==generation||!running||framePending)return;
  if(video.readyState<2||video.currentTime===lastVideo){scheduleFrame(token,16);return}
@@ -403,15 +450,15 @@ async function captureFrame(token){
  if(workerReady&&worker){
   framePending=true;const w=worker;
   try{
-   const maxWidth=quality==='fast'?256:quality==='high'?480:mobile?320:400;
+   const maxWidth=trackingWidth();
    const width=Math.min(video.videoWidth,maxWidth),height=Math.max(1,Math.round(width*video.videoHeight/video.videoWidth));
-   const bitmap=width===video.videoWidth?await createImageBitmap(video):await createImageBitmap(video,{resizeWidth:width,resizeHeight:height,resizeQuality:'low'});
+   const bitmap=width===video.videoWidth?await createImageBitmap(video):await createImageBitmap(video,{resizeWidth:width,resizeHeight:height,resizeQuality:'medium'});
    if(token!==generation||w!==worker||!running){bitmap.close();return}
    try{w.postMessage({type:'frame',frame:bitmap,timestamp:now},[bitmap])}catch(e){bitmap.close();throw e}
    frameDeadline=setTimeout(()=>recoverWorker(token,'Timeout de inferência'),5000);
   }catch(e){if(token===generation)recoverWorker(token,String(e))}
  }else if(landmarker){
-  try{const start=performance.now();const width=Math.min(video.videoWidth,quality==='high'?480:quality==='fast'?256:320),height=Math.max(1,Math.round(width*video.videoHeight/video.videoWidth));let source=video;if(fallbackCtx){if(fallbackCanvas.width!==width||fallbackCanvas.height!==height){fallbackCanvas.width=width;fallbackCanvas.height=height}fallbackCtx.drawImage(video,0,0,width,height);source=fallbackCanvas}const result=landmarker.detectForVideo(source,now);acceptResult(result,performance.now()-start);scheduleFrame(token,Math.max(8,trackInterval-(performance.now()-now)))}
+  try{const start=performance.now();const width=Math.min(video.videoWidth,trackingWidth()),height=Math.max(1,Math.round(width*video.videoHeight/video.videoWidth));let source=video;if(fallbackCtx){if(fallbackCanvas.width!==width||fallbackCanvas.height!==height){fallbackCanvas.width=width;fallbackCanvas.height=height}fallbackCtx.drawImage(video,0,0,width,height);source=fallbackCanvas}const result=landmarker.detectForVideo(source,now);acceptResult(result,performance.now()-start);scheduleFrame(token,Math.max(8,trackInterval-(performance.now()-now)))}
   catch(e){if(token===generation){stop();$('error').textContent='Rastreamento interrompido. Reinicie a câmera.';console.error(e)}}
  }else scheduleFrame(token,40);
 }
