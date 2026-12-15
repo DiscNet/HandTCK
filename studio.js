@@ -1,9 +1,9 @@
-import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=10';
-import { LAB, physicalPose, depthSignal } from './physical-pose.js?v=4';
+import { makeAnatomy } from './anatomy.js?v=2';
+import { createPhysicalLab } from './physics-lab.js?v=11';
+import { LAB, physicalPose, depthSignal } from './physical-pose.js?v=5';
 import { createCaptions } from './captions.js?v=2';
-import { pose } from './poses.js';
-import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth, stabilizePhysical } from './tracking.js?v=2';
+import { pose } from './poses.js?v=2';
+import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth, stabilizePhysical } from './tracking.js?v=3';
 const $ = (id) => document.getElementById(id),
   stage = $('stage'),
   video = $('video'),
@@ -265,7 +265,7 @@ function makeFollower(slot) {
   return {
     g,
     id: null,
-    p: V(slot === 0 ? -1.25 : 1.25, 0, 0),
+    p: V(slot === 0 ? 1.25 : -1.25, 0, 0),
     q: initialQ.clone(),
     s: 1,
     baseline: 0,
@@ -292,7 +292,7 @@ function assignFollowSlots(hands) {
   }
   // Reserve existing slots, then use handedness for new tracks; position is only a fallback.
   for (const h of ordered.filter((h) => h.slot === null)) {
-    const preferred = h.label === 'Left' ? 0 : h.label === 'Right' ? 1 : h.centerU < 0.5 ? 0 : 1;
+    const preferred = h.label === 'Left' ? 0 : h.label === 'Right' ? 1 : h.centerU < 0.5 ? 1 : 0;
     const slot = !claimed.has(preferred) ? preferred : !claimed.has(1 - preferred) ? 1 - preferred : null;
     if (slot !== null) {
       h.slot = slot;
@@ -311,7 +311,7 @@ function resetFollowers() {
     f.baseline = 0;
     f.baseQ = null;
     f.vel.set(0, 0, 0);
-    f.p.set(f.slot === 0 ? -1.25 : 1.25, 0, 0);
+    f.p.set(f.slot === 0 ? 1.25 : -1.25, 0, 0);
     f.q.copy(initialQ);
     f.s = 1;
     f.alpha = running ? 0 : 1;
@@ -588,7 +588,7 @@ function demoSkeleton() {
   const a = voxelHands.map((rig) =>
     rig.points.map((p) => {
       const { u, v } = project(p);
-      return { x: 1 - u, y: v };
+      return { x: u, y: v };
     }),
   );
   draw(a, [0, 1], 360, Math.round(360 / cam.aspect));
@@ -681,14 +681,14 @@ function buildPose(h, rig) {
   // In wrist mode isolate rotation from lateral translation.
   const root =
     mode === 'rotate'
-      ? V((rig.slot ? 1 : -1) * unit * 0.205 * aspect, 0, depth)
+      ? V((rig.slot ? -1 : 1) * unit * 0.205 * aspect, 0, depth)
       : V((clamp(centerU, 0.01, 0.99) - 0.5) * aspect * unit, (0.5 - clamp(centerV, 0.01, 0.99)) * unit, depth);
   const z0 = (a[0].z + a[5].z + a[9].z + a[13].z + a[17].z) / 5;
   const size = mode === 'scale' ? clamp(palm / rig.baseline, 0.65, 1.65) : 1;
   const localScale=size*zoom;
   return a.map((p) =>
     V(
-      root.x + (1 - p.x - centerU) * aspect * unit * localScale,
+      root.x + (p.x - centerU) * aspect * unit * localScale,
       root.y - (p.y - centerV) * unit * localScale,
       root.z - (p.z - z0) * aspect * unit * 0.72 * localScale,
     ),
@@ -839,7 +839,7 @@ function renderVoxels(now, dt) {
         const demoPoints=pose(T,rig.slot,{pinch:0,fist:0},1.3,0,0,1);
         const origin=V().copy(demoPoints[0]).add(demoPoints[5]).add(demoPoints[9]).add(demoPoints[13]).add(demoPoints[17]).multiplyScalar(.2);
         const scale=LAB.palmSize/Math.max(.01,(demoPoints[0].distanceTo(demoPoints[9])+demoPoints[5].distanceTo(demoPoints[17]))*.5);
-        demoPoints.forEach((p,i)=>rig.points[i].copy(p).sub(origin).multiplyScalar(scale).add(V(rig.slot?1.13:-1.13,.32,.26)));
+        demoPoints.forEach((p,i)=>rig.points[i].copy(p).sub(origin).multiplyScalar(scale).add(V(rig.slot?-1.13:1.13,.32,.26)));
         rig.ready=true;rig.alpha=1;continue;
       }
       const rate = !rig.ready || reduced.matches || orbit || settling ? 1 : 1 - Math.exp(-dt * 16);
@@ -1167,7 +1167,7 @@ function renderMonitor(now){
  draw(sets,slots);
 }
 function palmQ(a) {
-  const p = (i) => V(-a[i].x * ratio, -a[i].y, -a[i].z * ratio);
+  const p = (i) => V(a[i].x * ratio, -a[i].y, -a[i].z * ratio);
   let x = p(17).sub(p(5)).normalize(),
     y = p(9).sub(p(0)).normalize();
   let z = x.clone().cross(y).normalize();
@@ -1179,7 +1179,7 @@ function palmQ(a) {
 function gripAnchor(a, f, kind) {
   return kind === 'fist'
     ? { u: f.centerU, v: f.centerV }
-    : { u: 1 - (a[4].x + a[8].x) * 0.5, v: (a[4].y + a[8].y) * 0.5 };
+    : { u: (a[4].x + a[8].x) * 0.5, v: (a[4].y + a[8].y) * 0.5 };
 }
 let gestureSensitivity = 50,
   gesturePolicy = 'both',
