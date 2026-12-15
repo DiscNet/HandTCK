@@ -1,5 +1,5 @@
 // Camera-independent interaction coordinates. Only webcam measurements enter this mapping.
-export const LAB = Object.freeze({width:5.8,height:4.0,centerY:.36,floorY:-1.28,depth:2.25,palmSize:.72});
+export const LAB = Object.freeze({width:3.35,height:2.65,centerY:.18,floorY:-1.10,depth:1.38,palmSize:.60,mapWidth:4.55,mapDepth:3.85,cubeHalf:.25,pedestalTop:-.36,pedestalHalf:.53});
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const anchors=[0,5,9,13,17];
 const valid=a=>a?.length===21&&a.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z));
@@ -28,17 +28,23 @@ export function physicalPose(hand,reference,aspect){
  const a=hand.landmarks,metric=valid(hand.worldLandmarks);
  // MediaPipe world landmarks are hand-relative estimated 3D coordinates, in meters.
  // Flip camera X/Y/Z to match the mirrored, Y-up Three.js scene.
- const source=metric?hand.worldLandmarks.map(p=>[-p.x,-p.y,-p.z]):a.map(p=>[-p.x*aspect,-p.y,-p.z*aspect*.72]);
- const size=(dist(source[0],source[9])+dist(source[5],source[17]))*.5;
+ const image=a.map(p=>[-p.x*aspect,-p.y,-p.z*aspect*.72]);
+ let source=metric?hand.worldLandmarks.map(p=>[-p.x,-p.y,-p.z]):image;
+ const span=p=>(dist(p[0],p[9])+dist(p[5],p[17]))*.5;
+ let size=span(source);
+ // Reject collapsed or implausible metric predictions; use normalized landmarks instead.
+ if(metric&&(!(size>.012&&size<.25)||dist(source[5],source[17])<size*.18||dist(source[0],source[9])<size*.18)){source=image;size=span(source)}
  if(size<1e-5||!Number.isFinite(size))return null;
  const middle=mean(source),scale=LAB.palmSize/size;
- const depth=clamp(Math.log((hand.depthScale??depthSignal(hand,aspect))/Math.max(.025,reference))*2.65,-LAB.depth,LAB.depth);
+ const measured=Number.isFinite(hand.depthScale)&&hand.depthScale>0?hand.depthScale:depthSignal(hand,aspect);
+ const depth=clamp(Math.log((Number.isFinite(measured)&&measured>0?measured:hand.palm)/Math.max(.025,reference))*2.4,-LAB.depth,LAB.depth);
  // Fixed interaction rectangle in world units, independent of the render camera and its aspect ratio.
  const u=clamp(hand.centerU,.015,.985),v=clamp(hand.centerV,.015,.985);
  const root=[(u-.5)*LAB.width,LAB.centerY+(.5-v)*LAB.height,depth];
  const points=source.map(p=>p.map((n,k)=>root[k]+(n-middle[k])*scale));
  // Keep the full hand above the laboratory floor, without distorting its joints.
- const bottom=Math.min(...points.map(p=>p[1])),lift=Math.max(0,LAB.floorY+.065-bottom);
+ // The floor constrains the hand as a whole, preserving its articulation.
+ const bottom=Math.min(...points.map(p=>p[1])),lift=Math.max(0,LAB.floorY+.10-bottom);
  if(lift)points.forEach(p=>p[1]+=lift);
  return points;
 }
