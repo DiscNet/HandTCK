@@ -6,7 +6,7 @@ self.onmessage=async({data:m})=>{
   try{
    const {HandLandmarker,FilesetResolver}=await import(ROOT+'/vision_bundle.mjs');
    const files=await FilesetResolver.forVisionTasks(ROOT+'/wasm');
-   const config={baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:m.delegate==='CPU'?'CPU':'GPU'},runningMode:'VIDEO',numHands:m.hands===2?2:1,minHandDetectionConfidence:.55,minHandPresenceConfidence:.45,minTrackingConfidence:.4};
+   const config={baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:m.delegate==='CPU'?'CPU':'GPU'},runningMode:'VIDEO',numHands:m.hands===2?2:1,minHandDetectionConfidence:.45,minHandPresenceConfidence:.40,minTrackingConfidence:.40};
    try{tracker=await HandLandmarker.createFromOptions(files,config)}catch(e){if(config.baseOptions.delegate==='CPU')throw e;config.baseOptions.delegate='CPU';tracker=await HandLandmarker.createFromOptions(files,config)}
    self.postMessage({type:'ready',delegate:config.baseOptions.delegate});
   }catch(e){self.postMessage({type:'init-error',message:String(e)})}
@@ -16,7 +16,7 @@ self.onmessage=async({data:m})=>{
    if(!tracker)throw Error('Tracker not initialized');
    const start=performance.now();
    const result=tracker.detectForVideo(frame,m.timestamp);
-   self.postMessage({type:'result',result:{landmarks:result.landmarks,handedness:result.handedness||result.handednesses},ms:performance.now()-start});
+   self.postMessage({type:'result',result:{landmarks:result.landmarks,handedness:result.handedness||result.handednesses},timestamp:m.timestamp,ms:performance.now()-start});
   }catch(e){self.postMessage({type:'frame-error',message:String(e)})}
   finally{frame.close()}
  }
