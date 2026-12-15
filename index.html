@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#10141d" />
     <title>HandTCK — Estúdio de movimento</title>
-    <link rel="stylesheet" href="./studio.css?v=captions1" />
+    <link rel="stylesheet" href="./studio.css?v=physics1" />
     <style>
       [hidden] {
         display: none !important;
@@ -111,6 +111,7 @@
             </div>
             <div class="fatal" id="fatal" hidden></div>
             <div id="liveCaptionPanel" class="live-caption-panel" hidden><div id="liveCaption" class="live-caption" hidden></div></div>
+            <div id="physicsHud" class="physics-hud" hidden><span id="physicsState" role="status">Carregando física…</span><small>Contato espacial · gravidade</small></div>
             <div class="stagefoot"><div class="hint" id="hint"></div></div>
           </section>
           <div class="testHint" id="previewHelp">
@@ -198,7 +199,8 @@
               >Interação
               <select id="interaction">
                 <option value="follow" selected>Seguir mãos</option>
-                <option value="grab">Agarrar cubo</option>
+                <option value="physics">Laboratório 3D</option>
+                <option value="grab">Agarrar cubo (clássico)</option>
               </select></label
             ><label class="setting" id="modelSetting"
               >Modelo
@@ -232,7 +234,8 @@
                 <option value="pinch">Só pinça</option>
                 <option value="fist">Só mão fechada</option>
               </select></label
-            ><label class="setting">Profundidade <input type="checkbox" id="depth" checked /></label>
+            ><label class="setting" id="depthSetting">Profundidade <input type="checkbox" id="depth" checked /></label>
+            <div id="physicsSettings" class="physics-settings" hidden><button id="calibrateDepth" type="button">Calibrar distância das mãos</button><p id="depthCalibration" class="privacy-status">Mostre as mãos numa distância confortável e calibre o plano central.</p></div>
             <details class="advanced">
               <summary>Desempenho</summary>
               <label class="setting"
@@ -282,6 +285,6 @@
       </div>
     </main>
     <noscript><p class="noscript">Ative o JavaScript para usar a cena interativa.</p></noscript>
-    <script type="module" src="./studio.js?v=captions2"></script>
+    <script type="module" src="./studio.js?v=physics1"></script>
   </body>
 </html>
