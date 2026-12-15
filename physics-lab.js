@@ -86,6 +86,9 @@ export function createPhysicalLab(T,C,scene){
  }
  for(const i of [5,9,13,17])samples.push({a:0,b:i,t:.67,group:5,r:.22});
  samples.push({a:0,b:9,t:.34,group:5,r:.24},{a:5,b:17,t:.5,group:5,r:.20});
+ const debugMesh=new T.InstancedMesh(new T.SphereGeometry(1,8,6),new T.MeshBasicMaterial({color:0x95dbff,wireframe:true,transparent:true,opacity:.55,depthWrite:false}),samples.length*2);
+ debugMesh.frustumCulled=false;debugMesh.visible=false;debugMesh.count=0;root.add(debugMesh);
+ const debugScale=v(),debugMat=new T.Matrix4(),debugQ=new T.Quaternion();let debugEnabled=false;
  const hands=[0,1].map(slot=>{
   const anchor=new C.Body({mass:0,type:C.Body.KINEMATIC,collisionFilterGroup:handMask,collisionFilterMask:0});world.addBody(anchor);
   const nodes=samples.map(s=>{
@@ -121,6 +124,7 @@ export function createPhysicalLab(T,C,scene){
   box.position.copy(body.position);box.quaternion.copy(body.quaternion);shadow.position.set(0,top+.008,0);marker.position.set(0,top+.013,0);acc=cooldown=holdLost=gripAge=0;label='Cubo livre';lastVelocity.set(0,0,0);
  }
  function show(value){root.visible=value;if(active!==value){active=value;reset()}}
+ function setDebug(value){debugEnabled=!!value;debugMesh.visible=debugEnabled;debugMesh.count=0}
  function mapJoint(p,r){
   p.x=cap(p.x,-halfW+r,halfW-r);p.z=cap(p.z,-halfD+r,halfD-r);p.y=Math.max(floorY+r,p.y);
   // The raised platform and four rail solids share exact rigid-body extents.
@@ -154,9 +158,8 @@ export function createPhysicalLab(T,C,scene){
  function moveBody(b,p,dt){
   const dx=p.x-b.position.x,dy=p.y-b.position.y,dz=p.z-b.position.z;
   const dist=Math.hypot(dx,dy,dz);
-  // Pose reacquisition must not launch a rigid body across the scene.
-  if(dist>1.25){b.position.set(p.x,p.y,p.z);b.velocity.set(0,0,0);b.aabbNeedsUpdate=true;return}
-  const factor=Math.min(1/dt,7/Math.max(.0001,dist));
+  // Bounded kinematic movement prevents teleporting colliders through the cube.
+  const factor=Math.min(1/dt,9/Math.max(.0001,dist));
   b.velocity.set(dx*factor,dy*factor,dz*factor);b.aabbNeedsUpdate=true;
  }
  function scan(hand,tolerance,position=body.position,rotation=body.quaternion){
@@ -224,6 +227,7 @@ export function createPhysicalLab(T,C,scene){
   shadow.position.set(body.position.x,surface+.008,body.position.z);marker.position.set(body.position.x,surface+.013,body.position.z);
   shadow.material.opacity=cap(.25-(body.position.y-surface)*.08,.04,.24);
   box.material.color.setHex(owner?0xffd09b:0xffb35e);
+  if(debugEnabled){let i=0;for(const hand of hands)if(hand.seen)for(const n of hand.nodes){debugMat.compose(local.set(n.b.position.x,n.b.position.y,n.b.position.z),debugQ,debugScale.setScalar(n.radius));debugMesh.setMatrixAt(i++,debugMat)}debugMesh.count=i;debugMesh.instanceMatrix.needsUpdate=true}
   return label;
  }
  // Visual contact constraints use the very same final body transform as physics.
@@ -237,7 +241,17 @@ export function createPhysicalLab(T,C,scene){
    const delta=sphereBoxCorrection([local.x,local.y,local.z],[h,h,h],r);
    correction.set(...delta).applyQuaternion(boxQ);p.add(correction);mapJoint(p,r);
   }
+  // Correct intervening phalanx samples, not just joints, so a long segment cannot
+  // visibly cut through the cube between two outside landmarks.
+  for(let pass=0;pass<2;pass++)for(const n of hand.nodes){
+   local.copy(hand.visual[n.a]).lerp(hand.visual[n.b],n.t).sub(body.position).applyQuaternion(boxInv);
+   const delta=sphereBoxCorrection([local.x,local.y,local.z],[h,h,h],n.radius);
+   if(delta[0]===0&&delta[1]===0&&delta[2]===0)continue;
+   correction.set(...delta).applyQuaternion(boxQ).multiplyScalar(.65);
+   hand.visual[n.a].addScaledVector(correction,1-n.t);hand.visual[n.b].addScaledVector(correction,n.t);
+  }
+  for(let i=0;i<21;i++)mapJoint(hand.visual[i],jointRadius(i,hand.width));
   return hand.visual;
  }
- reset();return {show,reset,update,visualPose};
+ reset();return {show,reset,update,visualPose,setDebug};
 }
