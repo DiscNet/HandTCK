@@ -1,0 +1,41 @@
+{
+  "name": "handtck-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HandTCK Motion Lab para Windows",
+  "author": "DiscNet",
+  "main": "main.cjs",
+  "scripts": {
+    "prepareWeb": "node stage.cjs",
+    "start": "npm run prepareWeb && electron .",
+    "test": "npm run prepareWeb && node --test server.test.cjs",
+    "dist:win": "npm run prepareWeb && electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "space.handtck.desktop",
+    "productName": "HandTCK",
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "server.cjs",
+      "web/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "HandTCK-Windows-x64.exe"
+    }
+  }
+}

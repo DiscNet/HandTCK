@@ -1,0 +1,49 @@
+name: HandTCK Windows
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.js'
+      - '*.mjs'
+      - '*.html'
+      - '*.css'
+      - 'desktop/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test original tracking engine
+        run: node --test tracking.test.mjs
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Test desktop packaging and local server
+        working-directory: desktop
+        run: npm test
+      - name: Build portable executable
+        working-directory: desktop
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          $file = Get-Item 'desktop/dist/HandTCK-Windows-x64.exe'
+          if ($file.Length -lt 1MB) { throw 'Invalid executable size' }
+          $stream = [IO.File]::OpenRead($file.FullName)
+          try { if ($stream.ReadByte() -ne 77 -or $stream.ReadByte() -ne 90) { throw 'Invalid PE signature' } } finally { $stream.Dispose() }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandTCK-Windows-x64
+          path: desktop/dist/HandTCK-Windows-x64.exe
+          if-no-files-found: error
+          retention-days: 90
