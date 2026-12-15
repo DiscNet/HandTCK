@@ -1223,7 +1223,7 @@ function updateHands(result, captureTime) {
   setText(ui.hands, String(tracked.filter((h) => !h.missing).length));
   updateGestureReadout();
   visualDirty = true;
-  if(stageCameraMode){updateFollowers(now);stageHandResult(captureTime)}
+  if(stageCameraMode){updateFollowers(now);stageHandResult()}
   else if (interaction === 'follow') updateFollowers(now);
   else gesture();
 }
@@ -1668,9 +1668,10 @@ function trackingWidth() {
     live.some((h) => h.palm < 0.095),
     autoInputWidth,
   );
+  const inputTarget=stageCameraMode&&quality==='auto'&&live.length&&!live.some(h=>h.palm<.095)?Math.min(desired,384):desired;
   if (lastInputMode !== quality || now - inputWidthChanged > 950) {
-    if (desired !== autoInputWidth || lastInputMode !== quality) {
-      autoInputWidth = desired;
+    if (inputTarget !== autoInputWidth || lastInputMode !== quality) {
+      autoInputWidth = inputTarget;
       inputWidthChanged = now;
     }
   }
@@ -1705,8 +1706,6 @@ async function captureFrame(token) {
         bitmap.close();
         return;
       }
-      if(stageCameraMode&&faceReady&&!faceBusy)await offerStageFrame(bitmap,now);
-      if(token!==generation||w!==worker||!running){bitmap.close();return}
       try {
         w.postMessage({ type: 'frame', frame: bitmap, timestamp: now }, [bitmap]);
       } catch (e) {
@@ -1731,8 +1730,6 @@ async function captureFrame(token) {
         fallbackCtx.drawImage(video, 0, 0, width, height);
         source = fallbackCanvas;
       }
-      if(stageCameraMode&&faceReady&&!faceBusy&&source===fallbackCanvas)await offerStageFrame(source,now);
-      if(token!==generation||!running||!landmarker)return;
       const result = landmarker.detectForVideo(source, now);
       acceptResult(result, performance.now() - start);
       scheduleFrame(token, Math.max(1, trackInterval - (performance.now() - now)));
@@ -1791,7 +1788,7 @@ $('gesturePolicy').onchange = (e) => {
 };
 // Camera preview is deliberately disconnected from the raw video layer.
 const stageCamera=$('stageCamera'),stageSkeleton=$('stageSkeleton'),stageNotice=$('stagePrivacyNotice'),stageCtx=stageCamera.getContext('2d',{alpha:true});
-let faceReady=false,stagePair=null,lastStagePaint=0,stageHasImage=false,stagePaintCount=0;
+let faceReady=false,lastStagePaint=0,stageHasImage=false,stagePaintCount=0,faceCaptureStarted=0,faceCost=0;
 const protectedCanvas = $('protectedPreview'),
   protectedCtx = protectedCanvas.getContext('2d', { alpha: true }),
   privacySelect = $('privacyMode'),
@@ -1813,42 +1810,30 @@ function stageFallback(){
  const live=tracked.filter(h=>!h.missing);
  draw(live.map(h=>h.landmarks),live.map(h=>h.slot),video.videoWidth||640,video.videoHeight||480,stageSkeleton);
 }
-function discardStagePair(){stagePair?.frame?.close();stagePair=null}
-function paintStagePair(){
- const p=stagePair;if(!p||!p.hands||!p.frame)return;
- if(!stageCameraMode||!running){discardStagePair();return}
- const frame=p.frame;
- try{
-  if(!stageCtx)throw Error('Canvas unavailable');
-  if(stageCamera.width!==frame.width||stageCamera.height!==frame.height){stageCamera.width=frame.width;stageCamera.height=frame.height}
-  stageCtx.drawImage(frame,0,0);
-  draw(p.hands.map(h=>h.landmarks),p.hands.map(h=>h.slot),frame.width,frame.height,stageSkeleton);
-  if(privacyMode==='masked'&&protectedCtx){if(protectedCanvas.width!==frame.width||protectedCanvas.height!==frame.height){protectedCanvas.width=frame.width;protectedCanvas.height=frame.height}protectedCtx.drawImage(frame,0,0);draw(p.hands.map(h=>h.landmarks),p.hands.map(h=>h.slot),frame.width,frame.height)}
-  stageNotice.hidden=true;stageHasImage=true;lastStagePaint=performance.now();stagePaintCount++;faceMessage('Proteção facial ativa na cena');
- }catch(e){clearStageImage();stageFallback()}finally{discardStagePair()}
+// Independent camera and hand clocks. Never wait for face detection on the hand path.
+function paintStageFrame(frame){
+ if(!stageCameraMode||!running)return;
+ if(!stageCtx)throw Error('Canvas unavailable');
+ if(stageCamera.width!==frame.width||stageCamera.height!==frame.height){stageCamera.width=frame.width;stageCamera.height=frame.height}
+ stageCtx.drawImage(frame,0,0);
+ if(privacyMode==='masked'&&protectedCtx){
+  if(protectedCanvas.width!==frame.width||protectedCanvas.height!==frame.height){protectedCanvas.width=frame.width;protectedCanvas.height=frame.height}
+  protectedCtx.drawImage(frame,0,0);
+ }
+ stageNotice.hidden=true;stageHasImage=true;lastStagePaint=performance.now();stagePaintCount++;
+ faceMessage('Desfoque facial ativo');
 }
-function stageHandResult(timestamp){
+function stageHandResult(){
  if(!stageCameraMode)return;
- if(stagePair&&stagePair.timestamp===timestamp){stagePair.hands=tracked.filter(h=>!h.missing&&h.captureTime===timestamp).map(h=>({landmarks:h.landmarks,slot:h.slot}));if(!stageHasImage&&!stagePair.frame)stageFallback();paintStagePair()}
- else if(!stageHasImage)stageFallback();
-}
-async function offerStageFrame(source,timestamp){
- if(!stageCameraMode||!faceReady||faceBusy||!faceWorker||!running)return;
- const token=faceGeneration,w=faceWorker;faceBusy=true;discardStagePair();
- try{
-  const frame=await createImageBitmap(source);
-  if(token!==faceGeneration||w!==faceWorker||!running||!stageCameraMode){frame.close();return}
-  stagePair={timestamp,frame:null,hands:null};
-  try{w.postMessage({type:'frame',frame,timestamp,compact:true},[frame])}catch(e){frame.close();throw e}
-  faceTimeout=setTimeout(()=>faceFailed(token),4500);
- }catch(e){faceFailed(token)}
+ stageFallback();
+ if(privacyMode==='masked')draw(tracked.filter(h=>!h.missing).map(h=>h.landmarks),tracked.filter(h=>!h.missing).map(h=>h.slot));
 }
 function clearProtected() {
   protectedCtx?.clearRect(0, 0, protectedCanvas.width, protectedCanvas.height);
 }
 function stopFace() {
   faceGeneration++;
-  faceReady=false;discardStagePair();clearStageImage('Preparando proteção facial…');
+  faceReady=false;faceCost=faceCaptureStarted=0;clearStageImage('Preparando proteção facial…');
   const sk=stageSkeleton.getContext('2d');sk?.clearRect(0,0,stageSkeleton.width,stageSkeleton.height);
   clearTimeout(faceTimer);
   clearTimeout(faceTimeout);
@@ -1871,20 +1856,20 @@ function faceFailed(token) {
 }
 function scheduleFace(token, delay) {
   clearTimeout(faceTimer);
-  if (token === faceGeneration && running && privacyMode === 'masked' && faceWorker)
+  if (token === faceGeneration && running && (stageCameraMode || privacyMode === 'masked') && faceWorker)
     faceTimer = setTimeout(() => captureFace(token), delay);
 }
 async function captureFace(token) {
-  if (token !== faceGeneration || !running || privacyMode !== 'masked' || !faceWorker || faceBusy) return;
+  if (token !== faceGeneration || !running || (!stageCameraMode&&privacyMode !== 'masked') || !faceWorker || faceBusy) return;
   if (video.readyState < 2 || video.currentTime === faceLastFrame) {
-    scheduleFace(token, 200);
+    scheduleFace(token, stageCameraMode?12:100);
     return;
   }
   faceLastFrame = video.currentTime;
-  faceBusy = true;
+  faceBusy = true;faceCaptureStarted=performance.now();
   const w = faceWorker;
   try {
-    const width = Math.min(320, video.videoWidth),
+    const width = Math.min(stageCameraMode?(frameCost>100?400:640):320, video.videoWidth),
       height = Math.max(1, Math.round((width * video.videoHeight) / video.videoWidth));
     const frame =
       width === video.videoWidth
@@ -1895,7 +1880,7 @@ async function captureFace(token) {
       return;
     }
     try {
-      w.postMessage({ type: 'frame', frame }, [frame]);
+      w.postMessage({ type: 'frame', frame, timestamp:faceCaptureStarted }, [frame]);
     } catch (e) {
       frame.close();
       throw e;
@@ -1923,7 +1908,7 @@ function startFace() {
   const token = faceGeneration;
   faceMessage('Iniciando proteção facial…');
   try {
-    const w = new Worker(new URL('./face.worker.js?v=2', location.href));
+    const w = new Worker(new URL('./face.worker.js?v=3', location.href));
     faceWorker = w;
     faceTimeout = setTimeout(() => faceFailed(token), 25000);
     w.onerror = () => faceFailed(token);
@@ -1935,15 +1920,22 @@ function startFace() {
       clearTimeout(faceTimeout);
       if (m.type === 'ready') {
         faceReady=true;faceMessage('Proteção facial ativa');
-        if(!stageCameraMode)scheduleFace(token, 0);
+        scheduleFace(token, 0);
         return;
       }
       faceBusy = false;
       if(stageCameraMode){
-       if(m.type==='masked'&&stagePair&&stagePair.timestamp===m.timestamp){stagePair.frame=m.frame;paintStagePair();return}
-       m.frame?.close();discardStagePair();
-       if(m.type==='error'){faceFailed(token);return}
-       clearStageImage();stageFallback();return;
+       const elapsed=performance.now()-faceCaptureStarted;faceCost=faceCost?faceCost*.8+elapsed*.2:elapsed;
+       if(m.type==='masked'){
+        try{paintStageFrame(m.frame)}catch(e){clearStageImage();stageFallback()}finally{m.frame.close()}
+       }else{
+        m.frame?.close();
+        if(m.type==='error'){faceFailed(token);return}
+        clearStageImage();stageFallback();
+       }
+       // Limit CPU competition with the hand engine; the camera is independent.
+       const period=frameCost>110?110:frameCost>60?75:42;
+       scheduleFace(token,Math.max(0,period-elapsed,faceCost*.12));return;
       }
       if (m.type === 'masked') {
         const frame = m.frame;
@@ -1989,7 +1981,7 @@ privacySelect.onchange = () => {
 };
 $('cameraView').onclick=()=>{
  stageCameraMode=!stageCameraMode;session=null;manual=null;motionSession=null;velocity.set(0,0,0);
- stagePaintCount=renderCount=detectCount=0;metricTime=performance.now();
+ stagePaintCount=renderCount=detectCount=0;metricTime=performance.now();inputWidthChanged=0;lastInputMode='';
  syncInteraction();
  if(stageCameraMode){clearStageImage('Preparando proteção facial…');if(running){stageFallback();startFace()}else if(!busy)$('start').click()}
  else{startFace();resetFollowers();if(running&&interaction==='follow')updateFollowers(performance.now())}
@@ -2105,8 +2097,8 @@ function loop(now) {
   if(running&&monitorTracks.size){for(const id of monitorTracks.keys())if(!tracked.some(h=>h.id===id&&!h.missing)){monitorTracks.delete(id);monitorDirty=true}}
   renderMonitor(now);
   if(stageCameraMode&&running){
-   if(stageHasImage&&now-lastStagePaint>650){clearStageImage('Atualizando proteção facial…');stageFallback()}
-   if(now-metricTime>=1000){const sec=(now-metricTime)/1000;setText(ui.fps,String(Math.round(stagePaintCount/sec)));setText(ui.hz,String(Math.round(detectCount/sec)));setText(ui.engine,engineName+' · '+Math.round(avgInference)+' ms mãos · '+Math.round(frameCost)+' ms total');metricTime=now;stagePaintCount=detectCount=renderCount=0}
+   if(stageHasImage&&now-lastStagePaint>Math.max(350,Math.min(650,faceCost*3))){clearStageImage('Atualizando proteção facial…');stageFallback()}
+   if(now-metricTime>=1000){const sec=(now-metricTime)/1000;setText(ui.fps,String(Math.round(stagePaintCount/sec)));setText(ui.hz,String(Math.round(detectCount/sec)));setText(ui.engine,engineName+' · '+Math.round(avgInference)+' ms mãos · '+Math.round(faceCost)+' ms rosto');metricTime=now;stagePaintCount=detectCount=renderCount=0}
    return;
   }
   const k = 1 - Math.exp(-dt * smoothRate);
