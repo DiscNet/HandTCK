@@ -1,5 +1,5 @@
 import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=4';
+import { createPhysicalLab } from './physics-lab.js?v=5';
 import { physicalPose, depthSignal } from './physical-pose.js?v=3';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
@@ -818,9 +818,9 @@ function renderVoxels(now, dt) {
     rig.mesh.visible = skin.group.visible = false;
     if (!enabled) continue;
     const h = tracked.find((h) => h.slot === rig.slot);
-    const active = running && h && !h.missing && rig.history.length;
+    const active = running && h && !h.missing && rig.history.length && (!physicalSelected()||now-h.lastSeen<=Math.max(90,samplePeriod*1.35));
     const retained = running && h && rig.history.length;
-    const physicalGrace=physicalSelected()&&retained&&now-h.lastSeen<=150;
+    const physicalGrace=physicalSelected()&&retained&&now-h.lastSeen<=physicalGraceMs();
     if (!running) {
       const rate = !rig.ready || reduced.matches || orbit || settling ? 1 : 1 - Math.exp(-dt * 16);
       for (let j = 0; j < 21; j++) {
@@ -1149,6 +1149,7 @@ let gestureSensitivity = 50,
 function gripAllowed(g) {
   return g !== 'open' && (gesturePolicy === 'both' || gesturePolicy === g);
 }
+function physicalGraceMs(){return clamp(samplePeriod*1.65+35,140,280)}
 function gracePeriod() {
   return Math.min(560, Math.max(210, samplePeriod * 1.85 + 35, frameCost * 1.55));
 }
@@ -1611,7 +1612,7 @@ async function initTracker(token) {
       actualDelegate = delegate;
       engineName = 'Worker ' + delegate;
       w.onmessage = ({ data: m }) => {
-        if (token !== generation || !running) return;
+        if (token !== generation || !running || worker!==w) return;
         clearTimeout(frameDeadline);
         framePending = false;
         if (m.type === 'result') {
@@ -1702,6 +1703,7 @@ async function recoverWorker(token, message) {
 }
 function scheduleFrame(token, delay) {
   clearTimeout(frameTimer);
+  if(frameCallback&&video.cancelVideoFrameCallback){video.cancelVideoFrameCallback(frameCallback);frameCallback=0}
   if (!running || token !== generation) return;
   const next = () => {
     if (!running || token !== generation || framePending) return;
@@ -2193,7 +2195,7 @@ function loop(now) {
   ) {
     renderFollowers(now, dt, k);
     if(physicalSelected()&&physicalLab){
-      const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&now-h.lastSeen<=150);return hand&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points,sample:hand.captureTime,stale:!!hand.missing}]:[]}):[];
+      const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&now-h.lastSeen<=physicalGraceMs());return hand&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points,sample:hand.captureTime,stale:!!hand.missing||now-hand.lastSeen>Math.max(90,samplePeriod*1.35)}]:[]}):[];
       physicsState(physicalLab.update(dt,inputs));
     }
     cube.position.lerp(displayTarget, k);
