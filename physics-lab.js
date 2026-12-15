@@ -1,6 +1,6 @@
 // Rigid-body laboratory. Hand collider poses are driven by the rendered joint positions,
 // not by a screen cursor, gesture label, or the old pinch interaction.
-import { LAB } from './physical-pose.js?v=5';
+import { LAB } from './physical-pose.js?v=6';
 const cap=(x,a,b)=>Math.max(a,Math.min(b,x));
 const digits=[1,5,9,13,17];
 export function contactOnBox(x,y,z,h,r,tolerance){
@@ -74,14 +74,12 @@ export function createPhysicalLab(T,C,scene){
  box.add(new T.LineSegments(new T.EdgesGeometry(box.geometry),new T.LineBasicMaterial({color:0xffe4bb,transparent:true,opacity:.88})));
  root.add(box);
  // All visible solids use the same dimensions as their static rigid bodies.
- const staticBoxes=[];
- function solid(cx,cy,cz,hx,hy,hz,color,outline=false){
+  function solid(cx,cy,cz,hx,hy,hz,color,outline=false){
   const mesh=new T.Mesh(new T.BoxGeometry(hx*2,hy*2,hz*2),new T.MeshStandardMaterial({color,roughness:.81,metalness:.04}));
   mesh.position.set(cx,cy,cz);root.add(mesh);
   if(outline)mesh.add(new T.LineSegments(new T.EdgesGeometry(mesh.geometry),new T.LineBasicMaterial({color:0x7189a3,transparent:true,opacity:.45})));
   const b=new C.Body({mass:0,shape:new C.Box(new C.Vec3(hx,hy,hz)),collisionFilterGroup:groundMask,collisionFilterMask:objectMask});
   b.position.set(cx,cy,cz);world.addBody(b);
-  staticBoxes.push({center:[cx,cy,cz],half:[hx,hy,hz]});
   return mesh;
  }
  solid(0,floorY-.065,0,halfW,.065,halfD,0x28354a,true);
@@ -126,7 +124,7 @@ export function createPhysicalLab(T,C,scene){
   });
   const projected=new T.Mesh(new T.RingGeometry(.115,.15,24),new T.MeshBasicMaterial({color:slot?0xff9459:0x80acff,transparent:true,opacity:.72,side:T.DoubleSide,depthWrite:false}));
   projected.rotation.x=-Math.PI/2;projected.visible=false;root.add(projected);
-  return {slot,id:null,seen:false,wasSeen:false,nodes,anchor,center:v(),q:new T.Quaternion(),width:0,contacts:[],projected,stale:false,sample:null,confirm:0,confirmSample:null,points:Array.from({length:21},v),visual:Array.from({length:21},v),delta:Array.from({length:21},v),weight:new Float32Array(21)};
+  return {slot,id:null,seen:false,wasSeen:false,nodes,anchor,center:v(),q:new T.Quaternion(),width:0,contacts:[],projected,stale:false,sample:null,confirm:0,confirmSample:null,points:Array.from({length:21},v)};
  });
  let lock=null,owner=null,holdLost=0,gripAge=0,cooldown=0,acc=0,label='Cubo livre',lastVelocity=v(),anchorLast=v(),active=false,contactFlash=0,lastContactCount=0,probeTest=null;
  const probe=new T.Mesh(new T.SphereGeometry(.095,16,12),new T.MeshStandardMaterial({color:0x8de4ff,roughness:.4}));probe.visible=false;root.add(probe);
@@ -157,18 +155,11 @@ export function createPhysicalLab(T,C,scene){
  }
  function show(value){root.visible=value;if(active!==value){active=value;reset()}}
  function setDebug(value){debugEnabled=!!value;debugMesh.visible=debugEnabled;debugMesh.count=0}
- function mapJoint(p,r){
-  p.x=cap(p.x,-halfW+r,halfW-r);p.z=cap(p.z,-halfD+r,halfD-r);p.y=Math.max(floorY+r,p.y);
-  // The raised platform and four rail solids share exact rigid-body extents.
-  for(let iter=0;iter<2;iter++)for(const b of staticBoxes){const x=p.x-b.center[0],y=p.y-b.center[1],z=p.z-b.center[2];if(Math.abs(x)>b.half[0]+r||Math.abs(y)>b.half[1]+r||Math.abs(z)>b.half[2]+r)continue;const d=sphereBoxCorrection([x,y,z],b.half,r);p.x+=d[0];p.y+=d[1];p.z+=d[2]}
-  p.x=cap(p.x,-halfW+r,halfW-r);p.z=cap(p.z,-halfD+r,halfD-r);p.y=Math.max(floorY+r,p.y);return p;
- }
- function jointRadius(j,width){return cap(width*(j===0?.20:[1,5,9,13,17].includes(j)?.16:j%4===0?.11:.14),.035,.16)}
  function poseHand(hand,input){
   if(!input||input.points?.length!==21||!input.points.every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z))){disableHand(hand);return}
   const p=hand.points;
-  const handWidth=cap(input.points[5].distanceTo(input.points[17]),.22,1.2);
-  for(let i=0;i<21;i++)mapJoint(p[i].copy(input.points[i]),jointRadius(i,handWidth));
+  // Kinematic hands follow the tracker without static-map constraints.
+  for(let i=0;i<21;i++)p[i].copy(input.points[i]);
   center.copy(p[0]).add(p[5]).add(p[9]).add(p[13]).add(p[17]).multiplyScalar(.2);
   x.copy(p[17]).sub(p[5]);y.copy(p[9]).sub(p[0]);z.crossVectors(x,y);
   if(x.lengthSq()<1e-6||y.lengthSq()<1e-6||z.lengthSq()<1e-8){disableHand(hand);return}
@@ -177,10 +168,10 @@ export function createPhysicalLab(T,C,scene){
   const fresh=!hand.wasSeen||hand.id!==input.id;
   if(fresh&&owner===hand)release(true);
   hand.seen=true;hand.wasSeen=true;hand.id=input.id;hand.stale=!!input.stale;hand.sample=input.sample;if(fresh){hand.confirm=0;hand.confirmSample=null}hand.center.copy(center);hand.q.copy(q);hand.width=width;
-  hand.projected.visible=true;hand.projected.position.set(center.x,floorY+.016,center.z);
+  hand.projected.visible=Math.abs(center.x)<=halfW&&Math.abs(center.z)<=halfD;hand.projected.position.set(center.x,floorY+.016,center.z);
   for(const n of hand.nodes){
    n.p.copy(p[n.a]).lerp(p[n.b],n.t);
-   const radius=cap(n.r*width,.035,.18);mapJoint(n.p,radius);
+   const radius=cap(n.r*width,.035,.18);
    if(Math.abs(radius-n.radius)>.008){n.radius=radius;n.shape.radius=radius;n.shape.updateBoundingSphereRadius();n.body.updateBoundingRadius();n.body.aabbNeedsUpdate=true}
    if(fresh){n.body.position.set(n.p.x,n.p.y,n.p.z);n.body.velocity.set(0,0,0);n.body.aabbNeedsUpdate=true;n.previous.copy(n.p);n.next.copy(n.p)}
    n.body.collisionFilterMask=hand===owner||hand.stale?0:objectMask;
@@ -216,12 +207,11 @@ export function createPhysicalLab(T,C,scene){
   body.wakeUp();body.applyImpulse(impulseVec,impulsePoint);
   return true;
  }
- function moveColliders(hand,dt,contacts){
+ function moveColliders(hand,dt,contacts,remaining){
   for(const n of hand.nodes){
-   n.previous.copy(n.body.position);n.next.copy(n.p).sub(n.previous);
-   const distance=n.next.length(),max=8*dt;
-   if(distance>max)n.next.multiplyScalar(max/distance);
-   n.next.add(n.previous);
+   n.previous.copy(n.body.position);
+   // Reach the actual tracked position within this frame; swept contacts prevent tunneling.
+   n.next.copy(n.previous).lerp(n.p,1/remaining);
    if(!hand.stale&&hand!==owner){const c=responseFor(n.previous,n.next,n.radius,dt);if(c)contacts.push(c)}
    n.body.velocity.set((n.next.x-n.previous.x)/dt,(n.next.y-n.previous.y)/dt,(n.next.z-n.previous.z)/dt);
    n.body.position.set(n.next.x,n.next.y,n.next.z);
@@ -298,7 +288,7 @@ export function createPhysicalLab(T,C,scene){
    const contacts=[];
    for(const hand of hands)if(hand.seen){
     moveBody(hand.anchor,hand.center,step);hand.anchor.quaternion.set(hand.q.x,hand.q.y,hand.q.z,hand.q.w);hand.anchor.angularVelocity.set(0,0,0);
-    moveColliders(hand,step,contacts);
+    moveColliders(hand,step,contacts,Math.max(1,Math.floor((acc+1e-9)/step)));
    }
    if(probeTest&&!probeTest.done){
     probeTest.time+=step;const before=probe.position.clone();
@@ -323,38 +313,10 @@ export function createPhysicalLab(T,C,scene){
   if(debugEnabled){let i=0;for(const hand of hands)if(hand.seen&&!hand.stale)for(const n of hand.nodes){debugMat.compose(local.set(n.body.position.x,n.body.position.y,n.body.position.z),debugQ,debugScale.setScalar(n.radius));debugMesh.setMatrixAt(i++,debugMat)}debugMesh.count=i;debugMesh.instanceMatrix.needsUpdate=true}
   return label;
  }
- // Visual contact constraints use the very same final body transform as physics.
- // Never feed the corrected render pose back into the neural tracker.
+ // The hand is a kinematic controller, not a dynamic body. Render its tracked
+ // articulation directly, without pushing it back to the platform or cube surface.
  function visualPose(slot){
-  const hand=hands[slot];if(!hand?.seen)return null;
-  boxQ.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w);boxInv.copy(boxQ).invert();
-  // Estimate each rendered joint from the actual kinematic sphere motion, including
-  // the solver's velocity limit. This prevents the visible mesh outrunning its colliders.
-  hand.weight.fill(0);for(const d of hand.delta)d.set(0,0,0);
-  for(const n of hand.nodes){
-   correction.copy(n.body.position).sub(n.p);
-   const a=1-n.t,b=n.t;
-   hand.delta[n.a].addScaledVector(correction,a);hand.weight[n.a]+=a;
-   hand.delta[n.b].addScaledVector(correction,b);hand.weight[n.b]+=b;
-  }
-  for(let i=0;i<21;i++){
-   const p=hand.visual[i].copy(hand.points[i]),r=jointRadius(i,hand.width);
-   if(hand.weight[i]>0)p.addScaledVector(hand.delta[i],1/hand.weight[i]);
-   local.copy(p).sub(body.position).applyQuaternion(boxInv);
-   const delta=sphereBoxCorrection([local.x,local.y,local.z],[h,h,h],r);
-   correction.set(...delta).applyQuaternion(boxQ);p.add(correction);mapJoint(p,r);
-  }
-  // Correct intervening phalanx samples, not just joints, so a long segment cannot
-  // visibly cut through the cube between two outside landmarks.
-  for(let pass=0;pass<2;pass++)for(const n of hand.nodes){
-   local.copy(hand.visual[n.a]).lerp(hand.visual[n.b],n.t).sub(body.position).applyQuaternion(boxInv);
-   const delta=sphereBoxCorrection([local.x,local.y,local.z],[h,h,h],n.radius);
-   if(delta[0]===0&&delta[1]===0&&delta[2]===0)continue;
-   correction.set(...delta).applyQuaternion(boxQ).multiplyScalar(.65);
-   hand.visual[n.a].addScaledVector(correction,1-n.t);hand.visual[n.b].addScaledVector(correction,n.t);
-  }
-  for(let i=0;i<21;i++)mapJoint(hand.visual[i],jointRadius(i,hand.width));
-  return hand.visual;
+  const hand=hands[slot];return hand?.seen?hand.points:null;
  }
  reset();return {show,reset,update,visualPose,setDebug,startCollisionTest,testing:()=>!!probeTest&&!probeTest.done};
 }
