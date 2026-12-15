@@ -1,9 +1,9 @@
 import { makeAnatomy } from './anatomy.js?v=3';
-import { createPhysicalLab } from './physics-lab.js?v=14';
-import { LAB, physicalPose, depthSignal, labWorkspace } from './physical-pose.js?v=7';
+import { createPhysicalLab } from './physics-lab.js?v=15';
+import { LAB, physicalPose, depthSignal, labWorkspace } from './physical-pose.js?v=8';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js?v=2';
-import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth } from './tracking.js?v=3';
+import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth, smoothPhysicalPose, writePhysicalPose } from './tracking.js?v=4';
 const $ = (id) => document.getElementById(id),
   stage = $('stage'),
   video = $('video'),
@@ -649,7 +649,7 @@ function samplePose(history, t, out) {
     u = a === b ? 0 : clamp((t - a.t) / span, 0, 1);
   // Integrate an exponentially decaying velocity. A delayed frame must not
   // pull fingertips backwards after the prediction window.
-  const horizon = Math.min(55, span * 0.7);
+  const horizon = physicalSelected()?Math.min(24,span*.35):Math.min(55, span * 0.7);
   const extra = a === b ? 0 : -horizon * Math.expm1(-Math.max(0, t - b.t) / horizon);
   for (let i = 0; i < 21; i++) {
     out[i].copy(a.points[i]).lerp(b.points[i], u);
@@ -658,7 +658,8 @@ function samplePose(history, t, out) {
         .copy(b.points[i])
         .sub(a.points[i])
         .multiplyScalar(extra / span);
-      if (tempA.length() > 0.2) tempA.setLength(0.2);
+      const limit=physicalSelected()?.075:.2;
+      if (tempA.length() > limit) tempA.setLength(limit);
       out[i].add(tempA);
     }
   }
@@ -701,6 +702,7 @@ function recordVoxel(h, now) {
     rig.id = h.id;
     rig.lengths = null;
     rig.physicalLengths=null;
+    rig.physicalFilter=null;
     rig.history.length = 0;
     rig.ready = false;
     rig.baseline = 0;
@@ -714,14 +716,17 @@ function recordVoxel(h, now) {
     last = rig.history.at(-1);
   // Discard only near-duplicate timestamps, not movement.
   if (last && t <= last.t) return;
-  if (last && (h.wasMissing || t - last.t > gracePeriod())) {
+  if (last && (t - last.t > gracePeriod() || (h.wasMissing && !physicalSelected()))) {
     rig.history.length = 0;
     rig.filter = null;
+    rig.physicalFilter=null;
     rig.lengths = null;
   }
   // Free physical proportions: temporal filtering only, without fixed bone lengths.
-  if(!physicalSelected())stabilize(rig,pts);
-  filterPose(rig, pts, t);
+  if(physicalSelected()){
+    rig.physicalFilter=smoothPhysicalPose(pts,rig.physicalFilter,t,Number(ui.smooth.value)/100);
+    writePhysicalPose(rig.physicalFilter,pts);
+  }else{stabilize(rig,pts);filterPose(rig, pts, t);}
   rig.history.push({ t, points: pts });
   while (rig.history.length > 5) rig.history.shift();
   rig.lastSeen = now;
@@ -735,6 +740,7 @@ function resetVoxels() {
     rig.baseline = 0;
     rig.filter = null;
     rig.physicalLengths=null;
+    rig.physicalFilter=null;
     rig.palmWidth = 0;
     rig.lastSeen = 0;
     rig.visible = false;
@@ -834,7 +840,7 @@ function renderVoxels(now, dt) {
     const h = tracked.find((h) => h.slot === rig.slot);
     const active = running && h && !h.missing && rig.history.length && (!physicalSelected()||now-h.lastSeen<=physicalGraceMs());
     const retained = running && h && rig.history.length;
-    const physicalGrace=physical&&rig.ready&&rig.lastSeen>0&&now-rig.lastSeen<=Math.max(380,Math.min(800,samplePeriod*2.5+80));
+    const physicalGrace=physical&&rig.ready&&rig.lastSeen>0&&now-rig.lastSeen<=physicalGraceMs();
     if (!running) {
       if(physical){
         // A visible reference pose before camera activation; never participates in collisions.
@@ -1188,9 +1194,9 @@ let gestureSensitivity = 50,
 function gripAllowed(g) {
   return g !== 'open' && (gesturePolicy === 'both' || gesturePolicy === g);
 }
-function physicalGraceMs(){return clamp(samplePeriod*1.65+35,140,450)}
+function physicalGraceMs(){return clamp(samplePeriod*2.2+55,220,500)}
 function gracePeriod() {
-  return Math.min(560, Math.max(210, samplePeriod * 1.85 + 35, frameCost * 1.55));
+  return Math.min(650, Math.max(physicalSelected()?physicalGraceMs():210, samplePeriod * 2.1 + 45, frameCost * 1.55));
 }
 function updateGestureReadout() {
   const visible = tracked.filter((h) => !h.missing).sort((a, b) => a.slot - b.slot),
@@ -1464,9 +1470,9 @@ async function initLocalTracker(token) {
     },
     runningMode: 'VIDEO',
     numHands: handLimit,
-    minHandDetectionConfidence: 0.45,
-    minHandPresenceConfidence: 0.4,
-    minTrackingConfidence: 0.4,
+    minHandDetectionConfidence: 0.50,
+    minHandPresenceConfidence: 0.45,
+    minTrackingConfidence: 0.50,
   };
   let instance;
   try {
@@ -1624,7 +1630,7 @@ $('start').onclick = async () => {
 async function initTracker(token) {
   if (typeof Worker === 'function' && typeof createImageBitmap === 'function') {
     try {
-      const w = new Worker(new URL('./tracker.worker.js?v=5', location.href));
+      const w = new Worker(new URL('./tracker.worker.js?v=6', location.href));
       worker = w;
       const delegate = await new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(Error('Worker timeout')), 22000);
