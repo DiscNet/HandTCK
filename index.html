@@ -74,7 +74,7 @@ function makeFollower(slot){
  geometry.setAttribute('color',new T.BufferAttribute(data,3));
  g.add(new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true})),new T.LineSegments(new T.EdgesGeometry(geometry),new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.8})));
  g.quaternion.copy(initialQ);scene.add(g);
- return {g,id:null,p:V(slot===0?-1.25:1.25,0,0),q:initialQ.clone(),s:1,baseline:0,baseQ:null,vel:V(),last:0,seen:false,alpha:1,slot};
+ return {g,id:null,p:V(slot===0?-1.25:1.25,0,0),q:initialQ.clone(),s:1,baseline:0,baseQ:null,vel:V(),last:0,seen:false,alpha:1,slot,history:[]};
 }
 const followers=[makeFollower(0),makeFollower(1)];
 for(const f of followers)f.g.position.copy(f.p);
@@ -90,7 +90,7 @@ function assignFollowSlots(hands){
  return ordered;
 }
 function resetFollowers(){
- resetVoxels();for(const f of followers){f.id=null;f.last=0;f.seen=false;f.baseline=0;f.baseQ=null;f.vel.set(0,0,0);f.p.set(f.slot===0?-1.25:1.25,0,0);f.q.copy(initialQ);f.s=1;f.alpha=running?0:1;f.g.position.copy(f.p);f.g.quaternion.copy(f.q);f.g.scale.setScalar(f.alpha);f.g.visible=interaction==='follow'&&!running}
+ resetVoxels();for(const f of followers){f.id=null;f.history.length=0;f.last=0;f.seen=false;f.baseline=0;f.baseQ=null;f.vel.set(0,0,0);f.p.set(f.slot===0?-1.25:1.25,0,0);f.q.copy(initialQ);f.s=1;f.alpha=running?0:1;f.g.position.copy(f.p);f.g.quaternion.copy(f.q);f.g.scale.setScalar(f.alpha);f.g.visible=interaction==='follow'&&!running}
  visualDirty=true;
 }
 function setFollowStatus(f,live){const el=$(f.slot===0?'leftStatus':'rightStatus');setText(el,live?'Detectada':'—');el.dataset.live=String(live)}
@@ -101,9 +101,9 @@ function updateFollowers(now){
   f.seen=!!h&&!h.missing;
   if(f.seen&&handModel==='voxel')recordVoxel(h,now);
   setFollowStatus(f,f.seen);
-  if(!f.seen){f.vel.set(0,0,0);if(!h){f.id=null;f.last=0;f.baseline=0;f.baseQ=null}continue}
-  const fresh=f.id!==h.id||!f.last;const recovered=!!h.wasMissing;if(recovered)f.vel.set(0,0,0);
-  if(fresh){f.id=h.id;f.baseline=Math.max(.025,h.palm);f.baseQ=h.q.clone();f.vel.set(0,0,0);f.last=0}
+  if(!f.seen){f.vel.set(0,0,0);if(!h){f.id=null;f.history.length=0;f.last=0;f.baseline=0;f.baseQ=null}continue}
+  const fresh=f.id!==h.id||!f.last;const recovered=!!h.wasMissing;if(recovered){f.vel.set(0,0,0);f.history.length=0}
+  if(fresh){f.history.length=0;f.id=h.id;f.baseline=Math.max(.025,h.palm);f.baseQ=h.q.clone();f.vel.set(0,0,0);f.last=0}
   const sizeRatio=clamp(h.palm/Math.max(.025,f.baseline),.4,2.4);
   const z=$('depth').checked&&mode!=='scale'?clamp(Math.log(sizeRatio)*2.1,-2,2.1):0;
   const p=world(clamp(h.centerU,.04,.96),clamp(h.centerV,.05,.95),z);
@@ -114,7 +114,7 @@ function updateFollowers(now){
   if(!fresh&&!recovered&&f.last){const dt=Math.max(.016,(now-f.last)/1000);const v=p.clone().sub(f.p).multiplyScalar(1/dt);if(v.length()>12)v.setLength(12);f.vel.lerp(v,.65)}
   f.p.copy(p);f.s=s;f.q.copy(mode==='rotate'?h.q.clone().multiply(f.baseQ.clone().invert()).multiply(initialQ):initialQ);
   if(fresh){f.g.position.copy(f.p);f.g.quaternion.copy(f.q);f.alpha=0;f.g.scale.setScalar(0)}
-  f.last=now;
+  f.history.push({t:now,p:f.p.clone(),q:f.q.clone(),s:f.s});while(f.history.length>5)f.history.shift();f.last=now;
  }
  status(visible.length===2?'Duas mãos detectadas':visible.length===1?'Uma mão detectada':tracked.length?'Recuperando mãos':'Buscando mãos',visible.length>0);
  hint(visible.length?followHints[mode]:'Mostre as mãos à câmera para ativar os modelos.');
@@ -131,7 +131,7 @@ scene.add(new T.HemisphereLight(0xffffff,0x77849c,2.0));
 const handKey=new T.DirectionalLight(0xfff5e8,1.6);handKey.position.set(-3,5,8);scene.add(handKey);
 const axisY=V(0,1,0),tempA=V(),tempB=V(),tempC=V(),tempX=V(),tempY=V(),tempZ=V(),tempSize=V(),tempQuat=Q(),tempMat=new T.Matrix4(),basisMat=new T.Matrix4();
 function restPose(slot){
- const x=slot===0?.32:.68,y=.58,side=slot===0?1:-1;
+ const x=slot===0?.68:.32,y=.58,side=slot===0?1:-1;
  const a=Array.from({length:21},()=>({x,y,z:0}));
  const put=(i,dx,dy,dz=0)=>a[i]={x:x+dx*side,y:y+dy,z:dz};
  put(0,0,.095);put(1,-.042,.055);put(2,-.069,.027);put(3,-.087,-.005);put(4,-.102,-.032);
@@ -143,7 +143,7 @@ function makeVoxel(slot){
  const palette=slot===0?[0x4b82e9,0x79aaff,0x3665c7,0xa5c9ff]:[0xe96326,0xff9859,0xc74e20,0xffbb8d];
  for(let i=0;i<blockCount;i++)mesh.setColorAt(i,new T.Color(palette[i===0?0:i<=handBones.length?1+(i%2):3]));
  mesh.instanceColor.needsUpdate=true;scene.add(mesh);
- return {slot,mesh,id:null,history:[],lastSeen:0,visible:false,alpha:1,points:Array.from({length:21},()=>V()),goal:Array.from({length:21},()=>V()),ready:false,baseline:0,lastCenter:V(),root:V(),lastSize:0};
+ return {slot,mesh,id:null,history:[],lastSeen:0,visible:false,alpha:1,points:Array.from({length:21},()=>V()),goal:Array.from({length:21},()=>V()),ready:false,baseline:0,lastCenter:V(),root:V(),lastSize:0,previewAspect:0};
 }
 const voxelHands=[makeVoxel(0),makeVoxel(1)];
 // Timestamped pose samples. Interpolate every joint in the render clock, rather than snapping at inference rate.
@@ -153,7 +153,7 @@ function samplePose(history,t,out){
  if(t>=history[n-1].t){b=history[n-1];a=history[Math.max(0,n-2)]}
  else for(let i=1;i<n;i++){b=history[i];if(t<=b.t){a=history[i-1];break}}
  const span=Math.max(1,b.t-a.t),u=a===b?0:clamp((t-a.t)/span,0,1);
- const extra=a===b?0:Math.min(55,Math.max(0,t-b.t));
+ const extra=a===b?0:Math.min(75,Math.max(0,t-b.t));
  for(let i=0;i<21;i++){
   out[i].copy(a.points[i]).lerp(b.points[i],u);
   if(extra){tempA.copy(b.points[i]).sub(a.points[i]).multiplyScalar(extra/span);if(tempA.length()>.16)tempA.setLength(.16);out[i].add(tempA)}
@@ -168,7 +168,7 @@ function buildPose(h,rig){
  const root=world(clamp(centerU,.03,.97),clamp(centerV,.04,.96),depth);
  const halfHeight=Math.tan(T.MathUtils.degToRad(cam.fov/2))*(cam.position.z-depth);
  // Camera pixels share a vertical scale, avoiding finger stretching in portrait orientation.
- const unit=2*halfHeight,aspect=ratio;
+ const unit=2*halfHeight,aspect=rig.previewAspect||ratio;
  const z0=(a[0].z+a[5].z+a[9].z+a[13].z+a[17].z)/5;
  const size=mode==='scale'?clamp(palm/rig.baseline,.65,1.65):1;
  const localScale=size;
@@ -177,11 +177,11 @@ function buildPose(h,rig){
 function recordVoxel(h,now){
  const rig=voxelHands[h.slot];if(!rig)return;
  if(rig.id!==h.id){rig.id=h.id;rig.history.length=0;rig.ready=false;rig.baseline=0;rig.alpha=0}
- const pts=buildPose(h,rig);if(!pts)return;
+ rig.previewAspect=0;const pts=buildPose(h,rig);if(!pts)return;
  const last=rig.history.at(-1);
  // Discard only near-duplicate timestamps, not movement.
  if(last&&now<=last.t)return;
- if(last&&now-last.t>gracePeriod()){rig.history.length=0;rig.ready=false}
+ if(last&&(h.wasMissing||now-last.t>gracePeriod())){rig.history.length=0}
  rig.history.push({t:now,points:pts});
  while(rig.history.length>5)rig.history.shift();
  rig.lastSeen=now;rig.visible=true;
@@ -219,16 +219,16 @@ function renderVoxels(now,dt){
   const active=running&&h&&!h.missing&&rig.history.length;
   const retained=running&&h&&rig.history.length;
   if(!running){
-   if(!rig.ready){const a=restPose(rig.slot);const centerU=1-a[0].x,centerV=.58;
+   if(!rig.ready){const a=restPose(rig.slot);rig.previewAspect=1;const centerU=1-a[0].x,centerV=.58;
     const pts=buildPose({landmarks:a,centerU,centerV,palm:.1},rig);
     pts.forEach((p,i)=>rig.points[i].copy(p));rig.ready=true;rig.alpha=1}
   }else if(active){
-   const delay=clamp(samplePeriod*.70,27,100);
+   const delay=clamp(samplePeriod*.88,30,175);
    if(samplePose(rig.history,now-delay,rig.goal)){
     if(!rig.ready){rig.goal.forEach((p,i)=>rig.points[i].copy(p));rig.ready=true}
     else {
      // Less filtering during fast motion, more when stationary: no long double smoothing.
-     for(let i=0;i<21;i++){const d=rig.points[i].distanceTo(rig.goal[i]);const rate=clamp(19+(d*32)-Number(ui.smooth.value)*.105,10,48);rig.points[i].lerp(rig.goal[i],1-Math.exp(-dt*rate))}
+     for(let i=0;i<21;i++){const d=rig.points[i].distanceTo(rig.goal[i]);const rate=clamp(23+(d*35)-Number(ui.smooth.value)*.105,13,50);rig.points[i].lerp(rig.goal[i],1-Math.exp(-dt*rate))}
     }
    }
   }
@@ -237,7 +237,8 @@ function renderVoxels(now,dt){
   if(rig.mesh.visible)drawVoxel(rig,rig.alpha);
  }
 }
-const followDisplay=V();
+const followDisplay=V(),followQuat=Q();
+function sampleCube(f,t){const h=f.history;if(!h.length){followDisplay.copy(f.p);followQuat.copy(f.q);return f.s}let a=h[0],b=a;for(let i=1;i<h.length;i++){a=h[i-1];b=h[i];if(t<=b.t)break}const span=Math.max(1,b.t-a.t),u=a===b?0:clamp((t-a.t)/span,0,1);followDisplay.copy(a.p).lerp(b.p,u);followQuat.copy(a.q).slerp(b.q,u);if(t>b.t&&a!==b){const extra=Math.min(75,t-b.t);tempA.copy(b.p).sub(a.p).multiplyScalar(extra/span);if(tempA.length()>.28)tempA.setLength(.28);followDisplay.add(tempA)}return T.MathUtils.lerp(a.s,b.s,u)}
 function renderFollowers(now,dt,k){
  const enabled=interaction==='follow';
  renderVoxels(now,dt);
@@ -248,9 +249,9 @@ function renderFollowers(now,dt,k){
   const desired=(!running||f.seen)?1:tracked.some(h=>h.slot===f.slot&&h.missing)?.72:0;
   f.alpha+=(desired-f.alpha)*(1-Math.exp(-dt*18));
   f.g.visible=f.alpha>.015;
-  followDisplay.copy(f.p);
-  if(running&&f.seen&&f.last){const age=Math.max(0,now-f.last),horizon=Math.min(80,samplePeriod*.55);const ahead=Math.min(age+Math.min(25,frameCost*.2),horizon)*.001;const decay=Math.max(0,1-Math.max(0,age-horizon)/90);followDisplay.addScaledVector(f.vel,ahead*decay);followDisplay.x=clamp(followDisplay.x,f.p.x-.28,f.p.x+.28);followDisplay.y=clamp(followDisplay.y,f.p.y-.28,f.p.y+.28);followDisplay.z=clamp(followDisplay.z,f.p.z-.14,f.p.z+.14)}
-  f.g.position.lerp(followDisplay,k);f.g.quaternion.slerp(f.q,k);const desiredScale=f.s*f.alpha;f.g.scale.lerp(scaleVec.setScalar(desiredScale),k);
+  const size=running&&f.seen?sampleCube(f,now-clamp(samplePeriod*.88,30,175)):(followDisplay.copy(f.p),followQuat.copy(f.q),f.s);
+  const rate=1-Math.exp(-dt*clamp(28+f.g.position.distanceTo(followDisplay)*20-Number(ui.smooth.value)*.10,15,48));
+  f.g.position.lerp(followDisplay,rate);f.g.quaternion.slerp(followQuat,rate);f.g.scale.lerp(scaleVec.setScalar(size*f.alpha),rate);
  }
 }
 function syncInteraction(){
@@ -262,11 +263,11 @@ function syncInteraction(){
 
 function world(u,v,z=0){ray.setFromCamera(new T.Vector2(u*2-1,1-v*2),cam);plane.constant=-z;return ray.ray.intersectPlane(plane,V())||V()}
 function project(p){const v=p.clone().project(cam);return {u:(v.x+1)/2,v:(1-v.y)/2}}
-function resize(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();if(typeof voxelHands!=='undefined'){if(running&&interaction==='follow'){for(const rig of voxelHands){rig.history.length=0;rig.ready=false}updateFollowers(performance.now())}else for(const rig of voxelHands)rig.ready=false}visualDirty=true}
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();if(typeof voxelHands!=='undefined'){if(running&&interaction==='follow'){for(const f of followers)f.history.length=0;for(const rig of voxelHands){rig.history.length=0;rig.ready=false}updateFollowers(performance.now())}else for(const rig of voxelHands)rig.ready=false}visualDirty=true}
 new ResizeObserver(resize).observe(stage);resize();
 function status(s,grab=false){if(gestureText===s)return;gestureText=s;$('tracking').textContent=s;$('dot').className='dot'+(grab?' grab':running?' live':'')}
 function reset(){resetFollowers();requireOpen=tracked.some(h=>h.grip!=='open');velocity.set(0,0,0);motionSession=null;previousSampleTime=0;visualDirty=true;session=null;manual=null;target={p:V(),q:initialQ.clone(),s:1};tracked.forEach(h=>{h.pinched=false;h.blocked=h.grip!=='open'})}
-$('reset').onclick=reset;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelector('.modes').style.setProperty('--slot',String(['move','rotate','scale'].indexOf(mode)));session=null;manual=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('modeLabel').textContent=modeNames[mode];$('instructions').textContent=interaction==='follow'?followHints[mode]:modeHints[mode];if(interaction==='follow'&&running){for(const f of followers){f.last=0;f.vel.set(0,0,0)}for(const rig of voxelHands){rig.history.length=0}updateFollowers(performance.now())}});
+$('reset').onclick=reset;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelector('.modes').style.setProperty('--slot',String(['move','rotate','scale'].indexOf(mode)));session=null;manual=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('modeLabel').textContent=modeNames[mode];$('instructions').textContent=interaction==='follow'?followHints[mode]:modeHints[mode];if(interaction==='follow'&&running){for(const f of followers){f.last=0;f.history.length=0;f.vel.set(0,0,0)}for(const rig of voxelHands){rig.history.length=0}updateFollowers(performance.now())}});
 const dist=(a,b)=>Math.hypot((a.x-b.x)*ratio,a.y-b.y,(a.z-b.z)*.4);
 const connections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[17,0]];
 function draw(sets,slots=[]){if(!ctx||!preview)return;const vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)return;const w=Math.min(360,vw),h=Math.round(w*vh/vw);if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h}ctx.clearRect(0,0,w,h);sets.forEach((a,i)=>{ctx.strokeStyle=(slots[i]??i)===1?'#ff8c49':'#80b4ff';ctx.fillStyle='#fff';ctx.lineWidth=Math.max(2,w/220);ctx.lineCap='round';ctx.beginPath();for(const [j,k] of connections){ctx.moveTo(a[j].x*w,a[j].y*h);ctx.lineTo(a[k].x*w,a[k].y*h)}ctx.stroke();ctx.beginPath();for(const p of a){const rad=Math.max(1.5,w/180);ctx.moveTo(p.x*w+rad,p.y*h);ctx.arc(p.x*w,p.y*h,rad,0,Math.PI*2)}ctx.fill()})}
