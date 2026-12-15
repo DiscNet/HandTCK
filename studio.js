@@ -1,5 +1,5 @@
 import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=7';
+import { createPhysicalLab } from './physics-lab.js?v=8';
 import { LAB, physicalPose, depthSignal } from './physical-pose.js?v=4';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
@@ -825,7 +825,7 @@ function renderVoxels(now, dt) {
     const h = tracked.find((h) => h.slot === rig.slot);
     const active = running && h && !h.missing && rig.history.length && (!physicalSelected()||now-h.lastSeen<=Math.max(90,samplePeriod*1.35));
     const retained = running && h && rig.history.length;
-    const physicalGrace=physicalSelected()&&retained&&now-h.lastSeen<=physicalGraceMs();
+    const physicalGrace=physical&&rig.ready&&rig.lastSeen>0&&now-rig.lastSeen<=Math.max(380,Math.min(800,samplePeriod*2.5+80));
     if (!running) {
       if(physical){
         // A visible reference pose before camera activation; never participates in collisions.
@@ -887,7 +887,8 @@ function renderPhysicalHands(){
  for(const rig of voxelHands){
   const skin=anatomy[rig.slot];skin.group.visible=false;rig.mesh.visible=false;
   if(!rig.ready||rig.alpha<.9)continue;
-  const corrected=running?physicalLab?.visualPose(rig.slot):null;
+  let corrected=null;
+  if(running&&!physicsFailed&&physicalLab){try{corrected=physicalLab.visualPose(rig.slot)}catch(e){console.warn('Falha na correção visual da mão',e)}}
   const raw=rig.points;rig.points=corrected||raw;
   try{
    if(handModel!=='voxel'){
@@ -1179,7 +1180,7 @@ let gestureSensitivity = 50,
 function gripAllowed(g) {
   return g !== 'open' && (gesturePolicy === 'both' || gesturePolicy === g);
 }
-function physicalGraceMs(){return clamp(samplePeriod*1.65+35,140,280)}
+function physicalGraceMs(){return clamp(samplePeriod*1.65+35,140,450)}
 function gracePeriod() {
   return Math.min(560, Math.max(210, samplePeriod * 1.85 + 35, frameCost * 1.55));
 }
@@ -2225,9 +2226,10 @@ function loop(now) {
   ) {
     renderFollowers(now, dt, k);
     if(physicalSelected()){
-      if(physicalLab){
+      if(physicalLab&&!physicsFailed){
        const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&now-h.lastSeen<=physicalGraceMs());return hand&&r.id===hand.id&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points,sample:hand.captureTime,stale:!!hand.missing||now-hand.lastSeen>Math.max(90,samplePeriod*1.35)}]:[]}):[];
-       physicsState(physicalLab.update(dt,inputs));
+       try{physicsState(physicalLab.update(dt,inputs))}
+       catch(e){physicsFailed=true;console.error('Falha na simulação física',e);physicsState('Falha na simulação. Redefina a cena.')}
       }
       renderPhysicalHands();
     }
