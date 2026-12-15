@@ -1,9 +1,9 @@
-import { makeAnatomy } from './anatomy.js?v=2';
-import { createPhysicalLab } from './physics-lab.js?v=12';
-import { LAB, physicalPose, depthSignal, labWorkspace } from './physical-pose.js?v=6';
+import { makeAnatomy } from './anatomy.js?v=3';
+import { createPhysicalLab } from './physics-lab.js?v=13';
+import { LAB, physicalPose, depthSignal, labWorkspace } from './physical-pose.js?v=7';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js?v=2';
-import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth, stabilizePhysical } from './tracking.js?v=3';
+import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth } from './tracking.js?v=3';
 const $ = (id) => document.getElementById(id),
   stage = $('stage'),
   video = $('video'),
@@ -719,7 +719,8 @@ function recordVoxel(h, now) {
     rig.filter = null;
     rig.lengths = null;
   }
-  if(physicalSelected())stabilizePhysical(rig,pts);else stabilize(rig,pts);
+  // Free physical proportions: temporal filtering only, without fixed bone lengths.
+  if(!physicalSelected())stabilize(rig,pts);
   filterPose(rig, pts, t);
   rig.history.push({ t, points: pts });
   while (rig.history.length > 5) rig.history.shift();
@@ -754,11 +755,12 @@ function drawVoxel(rig, alpha) {
   const p = rig.points;
   let index = 0;
   const knuckle = tempA.copy(p[5]).add(p[9]).add(p[13]).add(p[17]).multiplyScalar(0.25);
-  const measuredWidth = Math.max(0.08, p[5].distanceTo(p[17])),
-    length = Math.max(0.08, knuckle.distanceTo(p[0]));
+  const free=physicalSelected();
+  const measuredWidth = Math.max(free?.001:.08, p[5].distanceTo(p[17])),
+    length = Math.max(free?.001:.08, knuckle.distanceTo(p[0]));
   // The hand may turn edge-on; constrain dimensions to a stable palm aspect instead of collapsing.
-  const targetWidth = clamp(measuredWidth, length * 0.57, length * 1.24);
-  rig.palmWidth = rig.palmWidth ? T.MathUtils.lerp(rig.palmWidth, targetWidth, 0.25) : targetWidth;
+  const targetWidth = free?measuredWidth:clamp(measuredWidth, length * 0.57, length * 1.24);
+  rig.palmWidth = free?targetWidth:rig.palmWidth ? T.MathUtils.lerp(rig.palmWidth, targetWidth, 0.25) : targetWidth;
   const width = rig.palmWidth;
   tempX.copy(p[17]).sub(p[5]).normalize();
   tempY.copy(knuckle).sub(p[0]).normalize();
@@ -779,7 +781,7 @@ function drawVoxel(rig, alpha) {
     tempB.copy(p[0]).lerp(p[j], 0.39);
     tempB.addScaledVector(palmSide, (j === 5 ? -0.13 : j === 9 ? -0.045 : j === 13 ? 0.045 : 0.13) * width);
     tempY.copy(p[j]).sub(tempB);
-    const len = Math.max(0.05, tempY.length());
+    const len = Math.max(free?.001:.05, tempY.length());
     tempY.normalize();
     tempX.crossVectors(tempY, normal).normalize();
     tempZ.crossVectors(tempX, tempY).normalize();
@@ -793,7 +795,7 @@ function drawVoxel(rig, alpha) {
   // A stable roll reference from the palm avoids independent blocks flipping around the finger axis.
   for (const [a, b] of handBones) {
     tempA.copy(p[b]).sub(p[a]);
-    const len = Math.max(0.014, tempA.length());
+    const len = Math.max(free?.001:.014, tempA.length());
     tempY.copy(tempA).normalize();
     tempX.crossVectors(tempY, normal).normalize();
     if (tempX.lengthSq() < 0.05) tempQuat.setFromUnitVectors(axisY, tempY);
@@ -898,7 +900,7 @@ function renderPhysicalHands(){
   // Never overwrite a live tracking pose with a collision-corrected or stale one.
   try{
    if(handModel!=='voxel'){
-    skin.group.visible=true;skin.update(rig.points,true,1,false);
+    skin.group.visible=true;skin.update(rig.points,true,1,false,true);
    }
    // Invalid or temporarily degenerate anatomy must not hide the entire tracked hand.
    if(handModel==='voxel'||!skin.group.visible){rig.mesh.visible=true;drawVoxel(rig,1)}
