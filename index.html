@@ -35,13 +35,13 @@ main{width:min(1340px,100% - 2 * clamp(16px,4vw,64px));margin:auto;padding:28px 
 <section class="intro"><div><h1>Motion <span>Lab.</span></h1><p>Manipulação espacial com as mãos, em tempo real.</p></div><button class="primary" id="start" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="14" height="12" rx="3"/><path d="m17 10 4-3v10l-4-3"/></svg><span id="startText">Carregando cena…</span></button></section>
 <div class="workspace"><div class="desk"><section class="stage" id="stage" aria-label="Área de acompanhamento das mãos em três dimensões">
 <div class="hud"><div class="pill"><span class="dot" id="dot"></span><span id="tracking" role="status">Modo manual</span></div><div class="pill"><span id="modeLabel">Mover</span></div></div>
-<div class="hand-legend" id="handLegend"><span><i class="left-color"></i>Esquerda <b id="leftStatus">—</b></span><span><i class="right-color"></i>Direita <b id="rightStatus">—</b></span></div><div class="fatal" id="fatal" hidden></div><div class="stagefoot"><div class="hint" id="hint">Ative a câmera e mostre as mãos para movimentar os cubos.</div><button class="reset" id="reset">Redefinir</button></div></section><div class="stage-tools"><div class="modes" role="group" aria-label="Ferramenta de manipulação"><span class="lens" aria-hidden="true"></span>
+<div class="hand-legend" id="handLegend"><span><i class="left-color"></i>Esquerda <b id="leftStatus">—</b></span><span><i class="right-color"></i>Direita <b id="rightStatus">—</b></span></div><div class="fatal" id="fatal" hidden></div><div class="stagefoot"><div class="hint" id="hint">Ative a câmera para acompanhar as mãos em 3D.</div><button class="reset" id="reset">Redefinir</button></div></section><div class="stage-tools"><div class="modes" role="group" aria-label="Ferramenta de manipulação"><span class="lens" aria-hidden="true"></span>
 <button class="mode" data-mode="move" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg>Mover</button>
 <button class="mode" data-mode="rotate" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg>Girar</button>
-<button class="mode" data-mode="scale" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="8" width="8" height="8" rx="1"/><path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5"/></svg>Escala</button></div><p class="instructions" id="instructions">Os cubos seguem o centro de cada palma, sem precisar agarrar.</p></div></div>
-<aside class="side"><section class="panel"><div class="camtop"><h2>Câmera</h2><span id="camState">Desligada</span></div><div class="camera" id="camera"><video id="video" muted playsinline aria-hidden="true" tabindex="-1" disablepictureinpicture disableremoteplayback style="opacity:0;visibility:hidden;width:1px;height:1px;position:absolute;pointer-events:none"></video><canvas id="protectedPreview" aria-hidden="true"></canvas><canvas id="overlay"></canvas><div class="placeholder"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3"/><path d="M4 3 20 21"/></svg>Câmera desativada</div></div><div class="camera-privacy"><select id="privacyMode" aria-label="Visualização da câmera"><option value="masked" selected>Rosto oculto</option><option value="hands">Somente mãos</option><option value="off">Sem prévia</option></select></div><p id="faceStatus" class="privacy-status">A imagem bruta não é exibida.</p><div class="readouts"><div><b id="hands">0</b><small>Mãos</small></div><div><b id="fps">—</b><small>FPS visual</small></div><div><b id="hz">—</b><small>Tracking/s</small></div></div><p id="gestureReadout" class="gesture-readout" aria-live="polite">Nenhuma mão</p><p id="engine">Motor em repouso</p><p class="statusmsg" id="error" role="alert"></p></section>
-<section class="panel"><h2>Controle</h2><label class="setting">Interação <select id="interaction"><option value="follow" selected>Seguir mãos</option><option value="grab">Agarrar cubo</option></select></label><label class="setting">Suavidade <input type="range" id="smooth" min="0" max="100" value="45" aria-label="Suavidade do movimento"></label><label class="setting" id="sensitivitySetting">Sensibilidade <input id="gestureSensitivity" type="range" min="0" max="100" value="50" aria-label="Sensibilidade dos gestos"></label><label class="setting" id="gripSetting">Agarrar com <select id="gesturePolicy"><option value="both">Pinça e mão fechada</option><option value="pinch">Só pinça</option><option value="fist">Só mão fechada</option></select></label><label class="setting">Profundidade <input type="checkbox" id="depth" checked></label><details class="advanced"><summary>Desempenho</summary><label class="setting">Qualidade <select id="quality"><option value="auto">Auto</option><option value="fast">Fluido</option><option value="high">Qualidade</option></select></label><label class="setting">Mãos rastreadas <select id="handLimit"><option value="1">Uma (rápido)</option><option value="2" selected>Duas</option></select></label><label class="setting">Motor <select id="backend"><option value="GPU">GPU (auto)</option><option value="CPU">CPU</option></select></label></details></section>
-<section class="panel"><h2>Como funciona</h2><div class="guide" id="guide"><div><span class="num">01</span><div><strong>Mostre as mãos</strong>Cada mão controla um cubo de sua própria cor.</div></div><div><span class="num">02</span><div><strong>Movimente</strong>Não é necessário fazer pinça ou fechar a mão.</div></div><div><span class="num">03</span><div><strong>Explore</strong>Gire o pulso ou altere a distância da câmera nas ferramentas.</div></div></div></section></aside></div>
+<button class="mode" data-mode="scale" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="8" width="8" height="8" rx="1"/><path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5"/></svg>Escala</button></div><p class="instructions" id="instructions">Os blocos reproduzem os movimentos das mãos e dos dedos.</p></div></div>
+<aside class="side"><section class="panel"><div class="camtop"><h2>Câmera</h2><span id="camState">Desligada</span></div><div class="camera" id="camera"><video id="video" muted playsinline aria-hidden="true" tabindex="-1" disablepictureinpicture disableremoteplayback style="opacity:0;visibility:hidden;width:1px;height:1px;position:absolute;pointer-events:none"></video><canvas id="protectedPreview" aria-hidden="true"></canvas><canvas id="overlay"></canvas><div class="placeholder"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3"/><path d="M4 3 20 21"/></svg>Câmera desativada</div></div><div class="camera-privacy"><select id="privacyMode" aria-label="Visualização da câmera"><option value="masked">Rosto oculto</option><option value="hands" selected>Somente mãos</option><option value="off">Sem prévia</option></select></div><p id="faceStatus" class="privacy-status">A imagem bruta não é exibida.</p><div class="readouts"><div><b id="hands">0</b><small>Mãos</small></div><div><b id="fps">—</b><small>FPS visual</small></div><div><b id="hz">—</b><small>Tracking/s</small></div></div><p id="gestureReadout" class="gesture-readout" aria-live="polite">Nenhuma mão</p><p id="engine">Motor em repouso</p><p class="statusmsg" id="error" role="alert"></p></section>
+<section class="panel"><h2>Controle</h2><label class="setting">Interação <select id="interaction"><option value="follow" selected>Seguir mãos</option><option value="grab">Agarrar cubo</option></select></label><label class="setting" id="modelSetting">Modelo <select id="handModel"><option value="voxel" selected>Mãos em blocos</option><option value="cube">Cubos simples</option></select></label><label class="setting">Suavidade <input type="range" id="smooth" min="0" max="100" value="45" aria-label="Suavidade do movimento"></label><label class="setting" id="sensitivitySetting">Sensibilidade <input id="gestureSensitivity" type="range" min="0" max="100" value="50" aria-label="Sensibilidade dos gestos"></label><label class="setting" id="gripSetting">Agarrar com <select id="gesturePolicy"><option value="both">Pinça e mão fechada</option><option value="pinch">Só pinça</option><option value="fist">Só mão fechada</option></select></label><label class="setting">Profundidade <input type="checkbox" id="depth" checked></label><details class="advanced"><summary>Desempenho</summary><label class="setting">Qualidade <select id="quality"><option value="auto">Auto</option><option value="fast">Fluido</option><option value="high">Qualidade</option></select></label><label class="setting">Mãos rastreadas <select id="handLimit"><option value="1">Uma (rápido)</option><option value="2" selected>Duas</option></select></label><label class="setting">Motor <select id="backend"><option value="GPU">GPU (auto)</option><option value="CPU">CPU</option></select></label></details></section>
+<section class="panel"><h2>Como funciona</h2><div class="guide" id="guide"><div><span class="num">01</span><div><strong>Mostre as mãos</strong>Cada mão tem um modelo próprio, azul ou laranja.</div></div><div><span class="num">02</span><div><strong>Movimente</strong>Não é necessário fazer pinça ou fechar a mão.</div></div><div><span class="num">03</span><div><strong>Explore</strong>Gire o pulso ou altere a distância da câmera nas ferramentas.</div></div></div></section></aside></div>
 <div class="bottom"><span>HandTCK · MediaPipe + Three.js</span><a href="https://github.com/DiscNet/HandTCK">Código do projeto</a></div></main>
 <noscript><p class="noscript">Ative o JavaScript para usar a cena interativa.</p></noscript>
 <script type="module">
@@ -64,7 +64,7 @@ const cursors=[0x235bfa,0xff742b].map(c=>{const g=new T.Group();const ring=new T
 let worker=null,workerReady=false,framePending=false,frameTimer=0,frameDeadline=0,trackInterval=33,avgInference=0,quality='auto',preview=true,visualDirty=true,lastDraw=0,lowWindows=0,highWindows=0,engineName='';const ui={hint:$('hint'),hands:$('hands'),smooth:$('smooth'),fps:$('fps'),hz:$('hz'),engine:$('engine')};let smoothRate=35-Number(ui.smooth.value)*.23;ui.smooth.oninput=()=>{smoothRate=35-Number(ui.smooth.value)*.23};function setText(el,value){if(el.textContent!==value)el.textContent=value}function hint(value){setText(ui.hint,value)}function setDPR(value){const d=Math.max(.5,Math.min(devicePixelRatio,value));if(Math.abs(d-pixelRatio)<.025)return;pixelRatio=d;renderer.setPixelRatio(d);resize();visualDirty=true} $('quality').onchange=e=>{quality=e.target.value;lowWindows=highWindows=0;setDPR(quality==='fast'?.65:quality==='high'?(mobile?1:1.5):(mobile?.85:1.25));trackInterval=quality==='high'?40:33};let interaction='follow',handLimit=2,preferredDelegate='GPU',actualDelegate='',frameCallback=0,frameCost=0,lastResultAt=0,samplePeriod=67;const velocity=V(),previousTarget=V(),displayTarget=V();let motionSession=null,previousSampleTime=0;let mode='move',stream=null,landmarker=null,running=false,busy=false,generation=0,session=null,tracked=[],manual=null,lastVideo=-1,lastInference=0,renderCount=0,detectCount=0,metricTime=performance.now(),lastFrame=metricTime,ratio=1,gestureText='';const modeNames={move:'Mover',rotate:'Girar',scale:'Escala'},modeHints={move:'Faça uma pinça ou feche a mão sobre o cubo. Abra para soltar.',rotate:'Segure o cubo e gire o pulso ou desloque a mão.',scale:'Segure o cubo e mova a mão para cima para ampliar, ou para baixo para reduzir.'};
 const ray=new T.Raycaster(),plane=new T.Plane(V(0,0,1),0);
 // Separate render targets for the two hands; geometry, materials and prediction are lightweight.
-const followHints={move:'Mova as mãos livremente. Cada cubo acompanha o centro da palma.',rotate:'Os cubos acompanham as mãos e reproduzem a rotação dos pulsos.',scale:'Os cubos acompanham as mãos e mudam de tamanho conforme a distância.'};
+const followHints={move:'Mova as mãos e os dedos livremente.',rotate:'A orientação dos pulsos acompanha a mão real.',scale:'Aproxime ou afaste as mãos para mudar o tamanho.'};let handModel='voxel';
 const followSlots=['Left','Right'];
 const followColors=[0x80acff,0xff9459];
 function makeFollower(slot){
@@ -90,7 +90,7 @@ function assignFollowSlots(hands){
  return ordered;
 }
 function resetFollowers(){
- for(const f of followers){f.id=null;f.last=0;f.seen=false;f.baseline=0;f.baseQ=null;f.vel.set(0,0,0);f.p.set(f.slot===0?-1.25:1.25,0,0);f.q.copy(initialQ);f.s=1;f.alpha=running?0:1;f.g.position.copy(f.p);f.g.quaternion.copy(f.q);f.g.scale.setScalar(f.alpha);f.g.visible=interaction==='follow'&&!running}
+ resetVoxels();for(const f of followers){f.id=null;f.last=0;f.seen=false;f.baseline=0;f.baseQ=null;f.vel.set(0,0,0);f.p.set(f.slot===0?-1.25:1.25,0,0);f.q.copy(initialQ);f.s=1;f.alpha=running?0:1;f.g.position.copy(f.p);f.g.quaternion.copy(f.q);f.g.scale.setScalar(f.alpha);f.g.visible=interaction==='follow'&&!running}
  visualDirty=true;
 }
 function setFollowStatus(f,live){const el=$(f.slot===0?'leftStatus':'rightStatus');setText(el,live?'Detectada':'—');el.dataset.live=String(live)}
@@ -99,6 +99,7 @@ function updateFollowers(now){
  for(const f of followers){
   const h=tracked.find(h=>h.slot===f.slot);
   f.seen=!!h&&!h.missing;
+  if(f.seen&&handModel==='voxel')recordVoxel(h,now);
   setFollowStatus(f,f.seen);
   if(!f.seen){f.vel.set(0,0,0);if(!h){f.id=null;f.last=0;f.baseline=0;f.baseQ=null}continue}
   const fresh=f.id!==h.id||!f.last;const recovered=!!h.wasMissing;if(recovered)f.vel.set(0,0,0);
@@ -116,16 +117,134 @@ function updateFollowers(now){
   f.last=now;
  }
  status(visible.length===2?'Duas mãos detectadas':visible.length===1?'Uma mão detectada':tracked.length?'Recuperando mãos':'Buscando mãos',visible.length>0);
- hint(visible.length?followHints[mode]:'Mostre as mãos à câmera para ativar os cubos.');
+ hint(visible.length?followHints[mode]:'Mostre as mãos à câmera para ativar os modelos.');
  visualDirty=true;
+}
+// Articulated voxel rigs: one instanced draw call per hand, all 21 landmarks.
+const fingerChains=[[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]];
+const handBones=[[0,1],...fingerChains.flatMap(c=>[[c[0],c[1]],[c[1],c[2]],[c[2],c[3]]])];
+const jointIds=[2,3,4,6,7,8,10,11,12,14,15,16,18,19,20];
+const blockCount=1+handBones.length+jointIds.length;
+const unitBlock=new T.BoxGeometry(1,1,1);
+const blockMat=new T.MeshLambertMaterial({color:0xffffff});
+scene.add(new T.HemisphereLight(0xffffff,0x77849c,2.0));
+const handKey=new T.DirectionalLight(0xfff5e8,1.6);handKey.position.set(-3,5,8);scene.add(handKey);
+const axisY=V(0,1,0),tempA=V(),tempB=V(),tempC=V(),tempX=V(),tempY=V(),tempZ=V(),tempSize=V(),tempQuat=Q(),tempMat=new T.Matrix4(),basisMat=new T.Matrix4();
+function restPose(slot){
+ const x=slot===0?.32:.68,y=.58,side=slot===0?1:-1;
+ const a=Array.from({length:21},()=>({x,y,z:0}));
+ const put=(i,dx,dy,dz=0)=>a[i]={x:x+dx*side,y:y+dy,z:dz};
+ put(0,0,.095);put(1,-.042,.055);put(2,-.069,.027);put(3,-.087,-.005);put(4,-.102,-.032);
+ [[5,-.036,.105],[9,-.006,.129],[13,.025,.111],[17,.052,.084]].forEach(([i,dx,l])=>{put(i,dx,0);put(i+1,dx,-l*.40);put(i+2,dx,-l*.73);put(i+3,dx,-l)});
+ return a;
+}
+function makeVoxel(slot){
+ const mesh=new T.InstancedMesh(unitBlock,blockMat,blockCount);mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+ const palette=slot===0?[0x4b82e9,0x79aaff,0x3665c7,0xa5c9ff]:[0xe96326,0xff9859,0xc74e20,0xffbb8d];
+ for(let i=0;i<blockCount;i++)mesh.setColorAt(i,new T.Color(palette[i===0?0:i<=handBones.length?1+(i%2):3]));
+ mesh.instanceColor.needsUpdate=true;scene.add(mesh);
+ return {slot,mesh,id:null,history:[],lastSeen:0,visible:false,alpha:1,points:Array.from({length:21},()=>V()),goal:Array.from({length:21},()=>V()),ready:false,baseline:0,lastCenter:V(),root:V(),lastSize:0};
+}
+const voxelHands=[makeVoxel(0),makeVoxel(1)];
+// Timestamped pose samples. Interpolate every joint in the render clock, rather than snapping at inference rate.
+function samplePose(history,t,out){
+ const n=history.length;if(!n)return false;
+ let a=history[0],b=a;
+ if(t>=history[n-1].t){b=history[n-1];a=history[Math.max(0,n-2)]}
+ else for(let i=1;i<n;i++){b=history[i];if(t<=b.t){a=history[i-1];break}}
+ const span=Math.max(1,b.t-a.t),u=a===b?0:clamp((t-a.t)/span,0,1);
+ const extra=a===b?0:Math.min(55,Math.max(0,t-b.t));
+ for(let i=0;i<21;i++){
+  out[i].copy(a.points[i]).lerp(b.points[i],u);
+  if(extra){tempA.copy(b.points[i]).sub(a.points[i]).multiplyScalar(extra/span);if(tempA.length()>.16)tempA.setLength(.16);out[i].add(tempA)}
+ }
+ return true;
+}
+function buildPose(h,rig){
+ const a=h.landmarks;if(!a||a.length!==21)return null;
+ const centerU=h.centerU,centerV=h.centerV,palm=Math.max(.025,h.palm);
+ if(!rig.baseline)rig.baseline=palm;
+ const depth=$('depth').checked&&mode!=='scale'?clamp(Math.log(palm/rig.baseline)*1.4,-1.4,1.6):0;
+ const root=world(clamp(centerU,.03,.97),clamp(centerV,.04,.96),depth);
+ const halfHeight=Math.tan(T.MathUtils.degToRad(cam.fov/2))*(cam.position.z-depth);
+ // Camera pixels share a vertical scale, avoiding finger stretching in portrait orientation.
+ const unit=2*halfHeight,aspect=ratio;
+ const z0=(a[0].z+a[5].z+a[9].z+a[13].z+a[17].z)/5;
+ const size=mode==='scale'?clamp(palm/rig.baseline,.65,1.65):1;
+ const localScale=size;
+ return a.map(p=>V(root.x+(1-p.x-centerU)*aspect*unit*localScale,root.y-(p.y-centerV)*unit*localScale,root.z-(p.z-z0)*aspect*unit*.72*localScale));
+}
+function recordVoxel(h,now){
+ const rig=voxelHands[h.slot];if(!rig)return;
+ if(rig.id!==h.id){rig.id=h.id;rig.history.length=0;rig.ready=false;rig.baseline=0;rig.alpha=0}
+ const pts=buildPose(h,rig);if(!pts)return;
+ const last=rig.history.at(-1);
+ // Discard only near-duplicate timestamps, not movement.
+ if(last&&now<=last.t)return;
+ if(last&&now-last.t>gracePeriod()){rig.history.length=0;rig.ready=false}
+ rig.history.push({t:now,points:pts});
+ while(rig.history.length>5)rig.history.shift();
+ rig.lastSeen=now;rig.visible=true;
+}
+function resetVoxels(){
+ for(const rig of voxelHands){rig.id=null;rig.history.length=0;rig.ready=false;rig.baseline=0;rig.lastSeen=0;rig.visible=false;rig.alpha=running?0:1;rig.mesh.visible=false}
+ visualDirty=true;
+}
+function putBlock(rig,index,center,q,sx,sy,sz,alpha){
+ tempMat.compose(center,q,tempSize.set(Math.max(.001,sx*alpha),Math.max(.001,sy*alpha),Math.max(.001,sz*alpha)));rig.mesh.setMatrixAt(index,tempMat);
+}
+function drawVoxel(rig,alpha){
+ const p=rig.points;let index=0;
+ // Palm oriented by wrist and knuckles. The individual phalanges are independent rigid blocks.
+ tempA.copy(p[5]).add(p[9]).add(p[13]).add(p[17]).multiplyScalar(.25);
+ const width=Math.max(.08,p[5].distanceTo(p[17])),length=Math.max(.08,tempA.distanceTo(p[0]));
+ tempX.copy(p[17]).sub(p[5]).normalize();tempY.copy(tempA).sub(p[0]).normalize();tempZ.crossVectors(tempX,tempY).normalize();
+ if(tempZ.lengthSq()<.1){tempX.set(1,0,0);tempY.set(0,1,0);tempZ.set(0,0,1)}else tempX.crossVectors(tempY,tempZ).normalize();
+ tempQuat.setFromRotationMatrix(basisMat.makeBasis(tempX,tempY,tempZ));
+ tempB.copy(p[0]).lerp(tempA,.54);
+ putBlock(rig,index++,tempB,tempQuat,width*1.26,length*1.12,width*.34,alpha);
+ for(const [a,b] of handBones){
+  tempA.copy(p[b]).sub(p[a]);const len=Math.max(.014,tempA.length());tempQuat.setFromUnitVectors(axisY,tempA.normalize());tempB.copy(p[a]).lerp(p[b],.5);
+  const thick=width*(a<5?.245:a>=17?.175:.205);
+  putBlock(rig,index++,tempB,tempQuat,thick,len*1.05,thick,alpha);
+ }
+ for(const j of jointIds){const widthFactor=j<5?.23:j>=18?.17:.195;const w=width*widthFactor;tempQuat.identity();putBlock(rig,index++,p[j],tempQuat,w,w,w,alpha)}
+ rig.mesh.instanceMatrix.needsUpdate=true;
+}
+function renderVoxels(now,dt){
+ const enabled=interaction==='follow'&&handModel==='voxel';
+ for(const rig of voxelHands){
+  if(!enabled){rig.mesh.visible=false;continue}
+  const h=tracked.find(h=>h.slot===rig.slot);
+  const active=running&&h&&!h.missing&&rig.history.length;
+  const retained=running&&h&&rig.history.length;
+  if(!running){
+   if(!rig.ready){const a=restPose(rig.slot);const centerU=1-a[0].x,centerV=.58;
+    const pts=buildPose({landmarks:a,centerU,centerV,palm:.1},rig);
+    pts.forEach((p,i)=>rig.points[i].copy(p));rig.ready=true;rig.alpha=1}
+  }else if(active){
+   const delay=clamp(samplePeriod*.70,27,100);
+   if(samplePose(rig.history,now-delay,rig.goal)){
+    if(!rig.ready){rig.goal.forEach((p,i)=>rig.points[i].copy(p));rig.ready=true}
+    else {
+     // Less filtering during fast motion, more when stationary: no long double smoothing.
+     for(let i=0;i<21;i++){const d=rig.points[i].distanceTo(rig.goal[i]);const rate=clamp(19+(d*32)-Number(ui.smooth.value)*.105,10,48);rig.points[i].lerp(rig.goal[i],1-Math.exp(-dt*rate))}
+    }
+   }
+  }
+  const desired=!running||active?1:retained?.85:0;
+  rig.alpha+=(desired-rig.alpha)*(1-Math.exp(-dt*17));rig.mesh.visible=rig.ready&&rig.alpha>.018;
+  if(rig.mesh.visible)drawVoxel(rig,rig.alpha);
+ }
 }
 const followDisplay=V();
 function renderFollowers(now,dt,k){
  const enabled=interaction==='follow';
+ renderVoxels(now,dt);
  cube.visible=halo.visible=shadow.visible=!enabled;
  $('handLegend').hidden=!enabled;
  for(const f of followers){
-  if(!enabled){f.g.visible=false;continue}
+  if(!enabled||handModel==='voxel'){f.g.visible=false;continue}
   const desired=(!running||f.seen)?1:tracked.some(h=>h.slot===f.slot&&h.missing)?.72:0;
   f.alpha+=(desired-f.alpha)*(1-Math.exp(-dt*18));
   f.g.visible=f.alpha>.015;
@@ -135,19 +254,19 @@ function renderFollowers(now,dt,k){
  }
 }
 function syncInteraction(){
- const follow=interaction==='follow';$('guide').innerHTML=follow?'<div><span class="num">01</span><div><strong>Mostre as mãos</strong>Cada mão controla um cubo de sua própria cor.</div></div><div><span class="num">02</span><div><strong>Movimente</strong>Não é necessário fazer pinça ou fechar a mão.</div></div><div><span class="num">03</span><div><strong>Explore</strong>Gire o pulso ou altere a distância da câmera nas ferramentas.</div></div>':'<div><span class="num">01</span><div><strong>Localize</strong>Alinhe o cursor da mão ao cubo.</div></div><div><span class="num">02</span><div><strong>Segure</strong>Faça uma pinça ou feche a mão.</div></div><div><span class="num">03</span><div><strong>Transforme</strong>Mova, gire ou ajuste a escala. Abra para soltar.</div></div>';$('gripSetting').hidden=follow;$('sensitivitySetting').hidden=follow;$('handLegend').hidden=!follow;
+ const follow=interaction==='follow';$('modelSetting').hidden=!follow;$('guide').innerHTML=follow?'<div><span class="num">01</span><div><strong>Mostre as mãos</strong>Cada mão tem um modelo próprio, azul ou laranja.</div></div><div><span class="num">02</span><div><strong>Movimente</strong>Não é necessário fazer pinça ou fechar a mão.</div></div><div><span class="num">03</span><div><strong>Explore</strong>Gire o pulso ou altere a distância da câmera nas ferramentas.</div></div>':'<div><span class="num">01</span><div><strong>Localize</strong>Alinhe o cursor da mão ao cubo.</div></div><div><span class="num">02</span><div><strong>Segure</strong>Faça uma pinça ou feche a mão.</div></div><div><span class="num">03</span><div><strong>Transforme</strong>Mova, gire ou ajuste a escala. Abra para soltar.</div></div>';$('gripSetting').hidden=follow;$('sensitivitySetting').hidden=follow;$('handLegend').hidden=!follow;
  $('instructions').textContent=follow?followHints[mode]:modeHints[mode];
- if(!running)hint(follow?'Ative a câmera e mostre as mãos para movimentar os cubos.':'Arraste o cubo com o mouse ou toque. Ative a câmera para usar as mãos.');
+ if(!running)hint(follow?'Ative a câmera para acompanhar as mãos em 3D.':'Arraste o cubo com o mouse ou toque. Ative a câmera para usar as mãos.');
  visualDirty=true;
 }
 
 function world(u,v,z=0){ray.setFromCamera(new T.Vector2(u*2-1,1-v*2),cam);plane.constant=-z;return ray.ray.intersectPlane(plane,V())||V()}
 function project(p){const v=p.clone().project(cam);return {u:(v.x+1)/2,v:(1-v.y)/2}}
-function resize(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();visualDirty=true}
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();if(typeof voxelHands!=='undefined'){if(running&&interaction==='follow'){for(const rig of voxelHands){rig.history.length=0;rig.ready=false}updateFollowers(performance.now())}else for(const rig of voxelHands)rig.ready=false}visualDirty=true}
 new ResizeObserver(resize).observe(stage);resize();
 function status(s,grab=false){if(gestureText===s)return;gestureText=s;$('tracking').textContent=s;$('dot').className='dot'+(grab?' grab':running?' live':'')}
 function reset(){resetFollowers();requireOpen=tracked.some(h=>h.grip!=='open');velocity.set(0,0,0);motionSession=null;previousSampleTime=0;visualDirty=true;session=null;manual=null;target={p:V(),q:initialQ.clone(),s:1};tracked.forEach(h=>{h.pinched=false;h.blocked=h.grip!=='open'})}
-$('reset').onclick=reset;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelector('.modes').style.setProperty('--slot',String(['move','rotate','scale'].indexOf(mode)));session=null;manual=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('modeLabel').textContent=modeNames[mode];$('instructions').textContent=interaction==='follow'?followHints[mode]:modeHints[mode];if(interaction==='follow'&&running){for(const f of followers){f.last=0;f.vel.set(0,0,0)}updateFollowers(performance.now())}});
+$('reset').onclick=reset;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelector('.modes').style.setProperty('--slot',String(['move','rotate','scale'].indexOf(mode)));session=null;manual=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('modeLabel').textContent=modeNames[mode];$('instructions').textContent=interaction==='follow'?followHints[mode]:modeHints[mode];if(interaction==='follow'&&running){for(const f of followers){f.last=0;f.vel.set(0,0,0)}for(const rig of voxelHands){rig.history.length=0}updateFollowers(performance.now())}});
 const dist=(a,b)=>Math.hypot((a.x-b.x)*ratio,a.y-b.y,(a.z-b.z)*.4);
 const connections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[17,0]];
 function draw(sets,slots=[]){if(!ctx||!preview)return;const vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)return;const w=Math.min(360,vw),h=Math.round(w*vh/vw);if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h}ctx.clearRect(0,0,w,h);sets.forEach((a,i)=>{ctx.strokeStyle=(slots[i]??i)===1?'#ff8c49':'#80b4ff';ctx.fillStyle='#fff';ctx.lineWidth=Math.max(2,w/220);ctx.lineCap='round';ctx.beginPath();for(const [j,k] of connections){ctx.moveTo(a[j].x*w,a[j].y*h);ctx.lineTo(a[k].x*w,a[k].y*h)}ctx.stroke();ctx.beginPath();for(const p of a){const rad=Math.max(1.5,w/180);ctx.moveTo(p.x*w+rad,p.y*h);ctx.arc(p.x*w,p.y*h,rad,0,Math.PI*2)}ctx.fill()})}
@@ -230,7 +349,7 @@ function updateHands(result){
   const alpha=Math.max(.82,1-Math.exp(-samplePeriod/34));
   const blocked=grip==='open'?false:(old?.blocked||requireOpen);
   const pinched=gripAllowed(grip)&&!blocked;
-  next.push({...state,id:old?.id||Symbol(),slot:old?.slot??null,wasMissing:!!old?.missing,label:label||old?.label||'',u:old&&!changed?T.MathUtils.lerp(old.u,anchor.u,alpha):anchor.u,v:old&&!changed?T.MathUtils.lerp(old.v,anchor.v,alpha):anchor.v,centerU:f.centerU,centerV:f.centerV,palm:old?T.MathUtils.lerp(old.palm,f.palm,.65):f.palm,pinched,blocked,q:palmQ(a),lastSeen:now,missing:false,changed});
+  next.push({...state,landmarks:a,id:old?.id||Symbol(),slot:old?.slot??null,wasMissing:!!old?.missing,label:label||old?.label||'',u:old&&!changed?T.MathUtils.lerp(old.u,anchor.u,alpha):anchor.u,v:old&&!changed?T.MathUtils.lerp(old.v,anchor.v,alpha):anchor.v,centerU:f.centerU,centerV:f.centerV,palm:old?T.MathUtils.lerp(old.palm,f.palm,.65):f.palm,pinched,blocked,q:palmQ(a),lastSeen:now,missing:false,changed});
  }
  // Keep an existing grab through short occlusions; never initiate a grab from stale landmarks.
  for(const h of prev)if(!used.has(h)&&(interaction==='follow'||session?.ids.includes(h.id))&&now-h.lastSeen<=gracePeriod())next.push({...h,missing:true,changed:false});
@@ -295,12 +414,12 @@ async function captureFrame(token){
   catch(e){if(token===generation){stop();$('error').textContent='Rastreamento interrompido. Reinicie a câmera.';console.error(e)}}
  }else scheduleFrame(token,40);
 }
-$('interaction').onchange=()=>{interaction=$('interaction').value;session=null;manual=null;motionSession=null;velocity.set(0,0,0);resetFollowers();syncInteraction();if(running&&interaction==='follow')updateFollowers(performance.now())};syncInteraction();
+$('handModel').onchange=()=>{handModel=$('handModel').value;resetFollowers();if(running)updateFollowers(performance.now());syncInteraction()};$('interaction').onchange=()=>{interaction=$('interaction').value;session=null;manual=null;motionSession=null;velocity.set(0,0,0);resetFollowers();syncInteraction();if(running&&interaction==='follow')updateFollowers(performance.now())};syncInteraction();
 $('handLimit').onchange=()=>{handLimit=Number($('handLimit').value);if(running||busy){stop();$('start').click()}};$('backend').onchange=()=>{preferredDelegate=$('backend').value;if(running||busy){stop();$('start').click()}};
 $('gestureSensitivity').oninput=e=>{gestureSensitivity=Number(e.target.value)};$('gesturePolicy').onchange=e=>{gesturePolicy=e.target.value;session=null;velocity.set(0,0,0);motionSession=null;tracked.forEach(h=>{h.pinched=false;h.blocked=h.grip!=='open'})};
 // Camera preview is deliberately disconnected from the raw video layer.
 const protectedCanvas=$('protectedPreview'),protectedCtx=protectedCanvas.getContext('2d',{alpha:true}),privacySelect=$('privacyMode'),faceStatus=$('faceStatus');
-let privacyMode='masked',faceWorker=null,faceTimer=0,faceTimeout=0,faceGeneration=0,faceBusy=false,faceLastFrame=-1;
+let privacyMode='hands',faceWorker=null,faceTimer=0,faceTimeout=0,faceGeneration=0,faceBusy=false,faceLastFrame=-1;
 function clearProtected(){protectedCtx?.clearRect(0,0,protectedCanvas.width,protectedCanvas.height)}
 function stopFace(){faceGeneration++;clearTimeout(faceTimer);clearTimeout(faceTimeout);faceTimer=faceTimeout=0;faceBusy=false;faceLastFrame=-1;faceWorker?.terminate();faceWorker=null;clearProtected();setText(faceStatus,'A imagem bruta não é exibida.')}
 function faceMessage(text){setText(faceStatus,text)}
