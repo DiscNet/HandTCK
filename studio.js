@@ -1210,7 +1210,7 @@ function updateHands(result, captureTime) {
       next.push({ ...h, missing: true, changed: false });
   if (requireOpen && next.some((h) => !h.missing && h.grip === 'open')) requireOpen = false;
   tracked = assignFollowSlots(next);
-  updateMonitor(tracked,now);
+  if(privacyMode==='hands'&&preview)updateMonitor(tracked,now);
   if(privacyMode==='masked')draw(candidates.map(e=>e.a),next.slice(0,candidates.length).map(h=>h.slot));
   setText(ui.hands, String(tracked.filter((h) => !h.missing).length));
   updateGestureReadout();
@@ -1911,6 +1911,8 @@ function startFace() {
 privacySelect.onchange = () => {
   privacyMode = privacySelect.value;
   preview = privacyMode !== 'off';
+  monitorTracks.clear();monitorDirty=true;
+  if(running&&privacyMode==='hands')updateMonitor(tracked,performance.now());
   $('camera').classList.toggle('preview-off', !preview);
   $('camera').querySelector('.placeholder').lastChild.textContent = preview
     ? 'Câmera desativada'
@@ -2026,7 +2028,7 @@ function loop(now) {
   const dt = Math.min(0.075, Math.max(0.001, (now - lastFrame) / 1000));
   lastFrame = now;
   if (running && tracked.length) expireHands(now);
-  if(running&&monitorTracks.size&&!tracked.some(h=>!h.missing)){monitorTracks.clear();monitorDirty=true}
+  if(running&&monitorTracks.size){for(const id of monitorTracks.keys())if(!tracked.some(h=>h.id===id&&!h.missing)){monitorTracks.delete(id);monitorDirty=true}}
   renderMonitor(now);
   const k = 1 - Math.exp(-dt * smoothRate);
   displayTarget.copy(target.p);
