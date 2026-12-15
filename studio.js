@@ -1,6 +1,6 @@
 import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=5';
-import { physicalPose, depthSignal } from './physical-pose.js?v=3';
+import { createPhysicalLab } from './physics-lab.js?v=6';
+import { LAB, physicalPose, depthSignal } from './physical-pose.js?v=4';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
 import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth, stabilizePhysical } from './tracking.js?v=2';
@@ -42,6 +42,8 @@ renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.toneMapping = T.NoToneMapping;
 const scene = new T.Scene();
 const cam = new T.PerspectiveCamera(38, 1, 0.1, 100);
+// Dedicated 3D map camera, with stable world-space framing even on portrait screens.
+const labCam=new T.OrthographicCamera(-2,2,2,-2,.1,50);
 cam.position.set(0, 0, 11);
 cam.lookAt(0, 0, 0);
 
@@ -208,10 +210,11 @@ function updateSceneCamera(){
  const physical=physicalSelected();
  grid.visible=!physical;
  if(physical){
-  // The camera frames the map but has no influence on the physics or tracked joints.
-  const distance=Math.max(11.2,8.3/Math.max(.35,cam.aspect));
-  cam.position.set(0,2.8*distance/11.2+.15,distance);cam.lookAt(0,-.35,0);
-  cam.zoom=labViewZoom;
+  // Frame the reachable work area, not the remote edges of a large empty map.
+  const aspect=Math.max(.25,cam.aspect),height=Math.max(3.65,4.22/aspect),width=height*aspect;
+  labCam.left=-width/2;labCam.right=width/2;labCam.top=height/2;labCam.bottom=-height/2;
+  labCam.position.set(0,2.25,7.6);labCam.lookAt(0,.12,0);
+  labCam.zoom=labViewZoom;labCam.updateMatrixWorld();labCam.updateProjectionMatrix();
  }else{cam.position.set(0,0,11);cam.lookAt(0,0,0);cam.zoom=1}
  cam.updateMatrixWorld();cam.updateProjectionMatrix();visualDirty=true;
 }
@@ -529,7 +532,7 @@ function fitDemo() {
   visualDirty = true;
 }
 function zoomBy(factor) {
-  if(physicalSelected()){labViewZoom=clamp(labViewZoom*factor,.75,1.65);updateSceneCamera();return}
+  if(physicalSelected()){labViewZoom=clamp(labViewZoom*factor,.72,1.8);updateSceneCamera();return}
   zoom = clamp(zoom * factor, 0.62, 1.85);
   if (!running) fitDemo();
   else {
@@ -812,7 +815,8 @@ function drawVoxel(rig, alpha) {
   rig.mesh.instanceMatrix.needsUpdate = true;
 }
 function renderVoxels(now, dt) {
-  const enabled=(interaction==='follow'&&handModel!=='cube')||(physicalSelected()&&running);
+  const physical=physicalSelected();
+  const enabled=(interaction==='follow'&&handModel!=='cube')||physical;
   for (const rig of voxelHands) {
     const skin = anatomy[rig.slot];
     rig.mesh.visible = skin.group.visible = false;
@@ -822,6 +826,14 @@ function renderVoxels(now, dt) {
     const retained = running && h && rig.history.length;
     const physicalGrace=physicalSelected()&&retained&&now-h.lastSeen<=physicalGraceMs();
     if (!running) {
+      if(physical){
+        // A visible reference pose before camera activation; never participates in collisions.
+        const demoPoints=pose(T,rig.slot,{pinch:0,fist:0},1.3,0,0,1);
+        const origin=V().copy(demoPoints[0]).add(demoPoints[5]).add(demoPoints[9]).add(demoPoints[13]).add(demoPoints[17]).multiplyScalar(.2);
+        const scale=LAB.palmSize/Math.max(.01,(demoPoints[0].distanceTo(demoPoints[9])+demoPoints[5].distanceTo(demoPoints[17]))*.5);
+        demoPoints.forEach((p,i)=>rig.points[i].copy(p).sub(origin).multiplyScalar(scale).add(V(rig.slot?1.13:-1.13,.32,.26)));
+        rig.ready=true;rig.alpha=1;continue;
+      }
       const rate = !rig.ready || reduced.matches || orbit || settling ? 1 : 1 - Math.exp(-dt * 16);
       for (let j = 0; j < 21; j++) {
         rig.points[j].lerp(rig.goal[j], rate);
@@ -849,7 +861,9 @@ function renderVoxels(now, dt) {
     }
     const desired = !running || active || retained ? 1 : 0;
     // In the lab the collision rig and skin share exact world units; never scale a hand during reacquisition.
-    rig.alpha=physicalSelected()?(active||physicalGrace?1:0):rig.alpha+(desired-rig.alpha)*(1-Math.exp(-dt*17));
+    rig.alpha=physical?(active||physicalGrace?1:0):rig.alpha+(desired-rig.alpha)*(1-Math.exp(-dt*17));
+    // The physical hand skin is drawn after the collision solver, not before it.
+    if(physical)continue;
     if (rig.ready && rig.alpha > 0.018) {
       if (handModel === 'anatomy'||(physicalSelected()&&handModel==='cube')) {
         if (frameCost > 46) economize = true;
@@ -867,6 +881,21 @@ function renderVoxels(now, dt) {
       }
     }
   }
+}
+function renderPhysicalHands(){
+ for(const rig of voxelHands){
+  const skin=anatomy[rig.slot];skin.group.visible=false;rig.mesh.visible=false;
+  if(!rig.ready||rig.alpha<.9)continue;
+  const corrected=running?physicalLab?.visualPose(rig.slot):null;
+  const raw=rig.points;rig.points=corrected||raw;
+  try{
+   if(handModel!=='voxel'){
+    skin.group.visible=true;skin.update(rig.points,true,1,false);
+   }
+   // Invalid or temporarily degenerate anatomy must not hide the entire tracked hand.
+   if(handModel==='voxel'||!skin.group.visible){rig.mesh.visible=true;drawVoxel(rig,1)}
+  }catch(e){skin.group.visible=false;rig.mesh.visible=true;drawVoxel(rig,1)}finally{rig.points=raw}
+ }
 }
 const followDisplay = V(),
   followQuat = Q();
@@ -970,7 +999,7 @@ function syncInteraction() {
   $('handLegend').hidden = !follow && !physical && !stageCameraMode;
   if(physical){$('guide').innerHTML='<div><span class="num">01</span><div><strong>Calibre a profundidade</strong>Mostre a mão na distância em que deseja alcançar o cubo.</div></div><div><span class="num">02</span><div><strong>Toque e envolva</strong>Aproxime a palma e os dedos do cubo. Contatos em lados opostos sustentam o objeto.</div></div><div><span class="num">03</span><div><strong>Movimente e solte</strong>Abra a mão para liberar. O cubo mantém a gravidade e as colisões.</div></div>'}
   $('instructions').textContent = follow ? followHints[mode] : modeHints[mode];
-  if(physical)hint(running?'Encoste no cubo e envolva-o com os dedos em lados opostos.':'Ative a câmera para manipular o cubo com as mãos 3D.');
+  if(physical)hint(running?'O cubo começa na plataforma central. Encoste nele com os dedos.':'Demonstração das mãos. Ative a câmera para interagir.');
   else if (!running)
     hint(
       follow
@@ -2194,9 +2223,12 @@ function loop(now) {
         followers.some((f) => f.alpha > 0.015 && f.g.visible)))
   ) {
     renderFollowers(now, dt, k);
-    if(physicalSelected()&&physicalLab){
-      const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&now-h.lastSeen<=physicalGraceMs());return hand&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points,sample:hand.captureTime,stale:!!hand.missing||now-hand.lastSeen>Math.max(90,samplePeriod*1.35)}]:[]}):[];
-      physicsState(physicalLab.update(dt,inputs));
+    if(physicalSelected()){
+      if(physicalLab){
+       const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&now-h.lastSeen<=physicalGraceMs());return hand&&r.id===hand.id&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points,sample:hand.captureTime,stale:!!hand.missing||now-hand.lastSeen>Math.max(90,samplePeriod*1.35)}]:[]}):[];
+       physicsState(physicalLab.update(dt,inputs));
+      }
+      renderPhysicalHands();
     }
     cube.position.lerp(displayTarget, k);
     cube.quaternion.slerp(target.q, k);
@@ -2222,7 +2254,7 @@ function loop(now) {
       }
       c.visible = !!h && !h.missing;
     });
-    renderer.render(scene, cam);
+    renderer.render(scene,physicalSelected()?labCam:cam);
     renderCount++;
     visualDirty = false;
   }
