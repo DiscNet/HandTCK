@@ -36,8 +36,34 @@ export function sphereBoxCorrection(p,half,r){
  let axis=0;for(let i=1;i<3;i++)if(half[i]-Math.abs(p[i])<half[axis]-Math.abs(p[axis]))axis=i;
  const out=[0,0,0];out[axis]=(p[axis]<0?-1:1)*(half[axis]-Math.abs(p[axis])+r);return out;
 }
+// Continuous sphere contact in the cube's local coordinates. Sample at less
+// than half a sphere radius, with a cheap swept-AABB rejection.
+export function sweptContact(from,to,h,r){
+ for(let k=0;k<3;k++)if(Math.min(from[k],to[k])>h+r||Math.max(from[k],to[k])<-h-r)return null;
+ const distance=Math.hypot(...to.map((v,i)=>v-from[i]));
+ const steps=Math.max(1,Math.ceil(distance/Math.max(.008,r*.4)));
+ let best=null;
+ for(let i=0;i<=steps;i++){
+  const t=i/steps,p=from.map((v,k)=>v+(to[k]-v)*t);
+  const closest=p.map(v=>cap(v,-h,h)),delta=p.map((v,k)=>v-closest[k]),d=Math.hypot(...delta);
+  if(d>r)continue;
+  let normal,penetration;
+  if(d>1e-7){normal=delta.map(v=>v/d);penetration=r-d}
+  else{let k=0;for(let j=1;j<3;j++)if(Math.abs(p[j])>Math.abs(p[k]))k=j;
+   normal=[0,0,0];normal[k]=p[k]<0?-1:1;closest[k]=normal[k]*h;penetration=r+h-Math.abs(p[k]);}
+  if(!best)best={normal,point:closest,penetration,t};
+  else if(best.normal.reduce((sum,v,k)=>sum+v*normal[k],0)>.5&&penetration>best.penetration)best={normal,point:closest,penetration,t};
+ }
+ return best;
+}
+// Impulse magnitude for inward relative speed and residual overlap. Independent
+// of hand gesture classification; bounded to avoid explosive kinematic forces.
+export function contactImpulse(closing,penetration,mass,dt){
+ if(![closing,penetration,mass,dt].every(Number.isFinite)||dt<=0||mass<=0)return 0;
+ return mass*cap(Math.max(0,closing)*.86+Math.max(0,penetration-.003)*.20/dt,0,2.1);
+}
 export function createPhysicalLab(T,C,scene){
- const h=LAB.cubeHalf,floorY=LAB.floorY,step=1/90,handMask=2,objectMask=1,groundMask=4;
+ const h=LAB.cubeHalf,floorY=LAB.floorY,step=1/120,handMask=2,objectMask=1,groundMask=4;
  const mapW=LAB.mapWidth,mapD=LAB.mapDepth,halfW=mapW/2,halfD=mapD/2,top=LAB.pedestalTop,pedHalf=LAB.pedestalHalf;
  const world=new C.World({gravity:new C.Vec3(0,-9.2,0),allowSleep:false});
  world.broadphase=new C.SAPBroadphase(world);
@@ -74,7 +100,7 @@ export function createPhysicalLab(T,C,scene){
  const marker=new T.Mesh(new T.RingGeometry(.17,.24,32),new T.MeshBasicMaterial({color:0xf8bb78,transparent:true,opacity:.65,side:T.DoubleSide,depthWrite:false}));
  marker.rotation.x=-Math.PI/2;root.add(marker);
  const shadow=new T.Mesh(new T.CircleGeometry(.42,32),new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.24,depthWrite:false}));shadow.rotation.x=-Math.PI/2;root.add(shadow);
- const body=new C.Body({mass:.48,shape:new C.Box(new C.Vec3(h,h,h)),linearDamping:.14,angularDamping:.22,collisionFilterGroup:objectMask,collisionFilterMask:handMask|groundMask});
+ const body=new C.Body({mass:.48,shape:new C.Box(new C.Vec3(h,h,h)),linearDamping:.14,angularDamping:.22,collisionFilterGroup:objectMask,collisionFilterMask:groundMask});
  world.addBody(body);
  
  const v=()=>new T.Vector3(),center=v(),x=v(),y=v(),z=v(),local=v(),inverse=new T.Quaternion(),mat=new T.Matrix4(),q=new T.Quaternion(),heldOffset=v(),heldRotation=new T.Quaternion(),expectedCenter=v(),expectedRotation=new T.Quaternion(),motion=v(),correction=v(),boxQ=new T.Quaternion(),boxInv=new T.Quaternion();
@@ -93,14 +119,18 @@ export function createPhysicalLab(T,C,scene){
   const anchor=new C.Body({mass:0,type:C.Body.KINEMATIC,collisionFilterGroup:handMask,collisionFilterMask:0});world.addBody(anchor);
   const nodes=samples.map(s=>{
    const shape=new C.Sphere(.08),b=new C.Body({mass:0,type:C.Body.KINEMATIC,shape,collisionFilterGroup:handMask,collisionFilterMask:0});
-   b.position.set(0,-20,0);world.addBody(b);
-   return {...s,shape,b,p:v(),radius:.08};
+   // Sensor spheres are updated explicitly, not stepped again by Cannon.
+   b.position.set(0,-20,0);
+   return {...s,shape,b,p:v(),radius:.08,previous:v(),next:v()};
   });
   const projected=new T.Mesh(new T.RingGeometry(.115,.15,24),new T.MeshBasicMaterial({color:slot?0xff9459:0x80acff,transparent:true,opacity:.72,side:T.DoubleSide,depthWrite:false}));
   projected.rotation.x=-Math.PI/2;projected.visible=false;root.add(projected);
   return {slot,id:null,seen:false,wasSeen:false,nodes,anchor,center:v(),q:new T.Quaternion(),width:0,contacts:[],projected,stale:false,sample:null,confirm:0,confirmSample:null,points:Array.from({length:21},v),visual:Array.from({length:21},v),delta:Array.from({length:21},v),weight:new Float32Array(21)};
  });
- let lock=null,owner=null,holdLost=0,gripAge=0,cooldown=0,acc=0,label='Cubo livre',lastVelocity=v(),anchorLast=v(),active=false;
+ let lock=null,owner=null,holdLost=0,gripAge=0,cooldown=0,acc=0,label='Cubo livre',lastVelocity=v(),anchorLast=v(),active=false,contactFlash=0,lastContactCount=0,probeTest=null;
+ const probe=new T.Mesh(new T.SphereGeometry(.095,16,12),new T.MeshStandardMaterial({color:0x8de4ff,roughness:.4}));probe.visible=false;root.add(probe);
+ const fromLocal=v(),toLocal=v(),normalWorld=v(),pointWorld=v(),surfaceVelocity=v(),handVelocity=v(),relativePoint=v();
+ const impulseVec=new C.Vec3(),impulsePoint=new C.Vec3();
  function disableHand(hand){
   if(!hand.wasSeen&&!hand.seen)return;
   hand.seen=false;hand.wasSeen=false;hand.id=null;hand.contacts=[];hand.stale=false;hand.sample=null;hand.confirm=0;hand.confirmSample=null;hand.projected.visible=false;
@@ -118,6 +148,7 @@ export function createPhysicalLab(T,C,scene){
  }
  function reset(){
   if(owner)release(true);
+  probeTest=null;probe.visible=false;contactFlash=lastContactCount=0;
   for(const hand of hands)disableHand(hand);
   body.position.set(0,top+h+.012,0);body.quaternion.set(0,0,0,1);
   body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0);body.force.set(0,0,0);body.torque.set(0,0,0);body.aabbNeedsUpdate=true;body.wakeUp();
@@ -150,7 +181,7 @@ export function createPhysicalLab(T,C,scene){
    n.p.copy(p[n.a]).lerp(p[n.b],n.t);
    const radius=cap(n.r*width,.035,.18);mapJoint(n.p,radius);
    if(Math.abs(radius-n.radius)>.008){n.radius=radius;n.shape.radius=radius;n.shape.updateBoundingSphereRadius();n.b.updateBoundingRadius();n.b.aabbNeedsUpdate=true}
-   if(fresh){n.b.position.set(n.p.x,n.p.y,n.p.z);n.b.velocity.set(0,0,0);n.b.aabbNeedsUpdate=true}
+   if(fresh){n.b.position.set(n.p.x,n.p.y,n.p.z);n.b.velocity.set(0,0,0);n.b.aabbNeedsUpdate=true;n.previous.copy(n.p);n.next.copy(n.p)}
    n.b.collisionFilterMask=hand===owner||hand.stale?0:objectMask;
   }
   if(fresh){hand.anchor.position.set(center.x,center.y,center.z);hand.anchor.quaternion.set(q.x,q.y,q.z,q.w)}
@@ -161,6 +192,54 @@ export function createPhysicalLab(T,C,scene){
   // Bounded kinematic movement prevents teleporting colliders through the cube.
   const factor=Math.min(1/dt,9/Math.max(.0001,dist));
   b.velocity.set(dx*factor,dy*factor,dz*factor);b.aabbNeedsUpdate=true;
+ }
+ // Explicit contact response for tracked fingers. The dynamic cube still uses
+ // Cannon for integration, gravity, floor/wall collisions and grip constraints.
+ function responseFor(from,to,radius,dt){
+  boxQ.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w);boxInv.copy(boxQ).invert();
+  fromLocal.copy(from).sub(body.position).applyQuaternion(boxInv);toLocal.copy(to).sub(body.position).applyQuaternion(boxInv);
+  const c=sweptContact(fromLocal.toArray(),toLocal.toArray(),h,radius);
+  if(!c)return null;
+  normalWorld.set(...c.normal).applyQuaternion(boxQ);
+  relativePoint.set(...c.point).applyQuaternion(boxQ);
+  surfaceVelocity.set(body.angularVelocity.x,body.angularVelocity.y,body.angularVelocity.z).cross(relativePoint).add(body.velocity);
+  handVelocity.copy(to).sub(from).multiplyScalar(1/dt);
+  const closing=surfaceVelocity.sub(handVelocity).dot(normalWorld);
+  const magnitude=contactImpulse(closing,c.penetration,body.mass,dt);
+  return {normal:normalWorld.clone(),point:relativePoint.clone(),magnitude,penetration:c.penetration};
+ }
+ function applyResponse(c){
+  if(!c||c.magnitude<=1e-6)return false;
+  impulseVec.set(-c.normal.x*c.magnitude,-c.normal.y*c.magnitude,-c.normal.z*c.magnitude);
+  impulsePoint.set(c.point.x,c.point.y,c.point.z);
+  body.wakeUp();body.applyImpulse(impulseVec,impulsePoint);
+  return true;
+ }
+ function moveColliders(hand,dt,contacts){
+  for(const n of hand.nodes){
+   n.previous.copy(n.b.position);n.next.copy(n.p).sub(n.previous);
+   const distance=n.next.length(),max=8*dt;
+   if(distance>max)n.next.multiplyScalar(max/distance);
+   n.next.add(n.previous);
+   if(!hand.stale&&hand!==owner){const c=responseFor(n.previous,n.next,n.radius,dt);if(c)contacts.push(c)}
+   n.b.velocity.set((n.next.x-n.previous.x)/dt,(n.next.y-n.previous.y)/dt,(n.next.z-n.previous.z)/dt);
+   n.b.position.set(n.next.x,n.next.y,n.next.z);
+  }
+ }
+ function applyContacts(contacts){
+  // Keep the strongest contact in each direction. Neighboring spheres represent
+  // one finger surface, not dozens of independent forces.
+  const groups=[];
+  for(const c of contacts){
+   const same=groups.findIndex(g=>g.normal.dot(c.normal)>.75);
+   if(same<0)groups.push(c);else if(c.magnitude>groups[same].magnitude)groups[same]=c;
+  }
+  groups.sort((a,b)=>b.magnitude-a.magnitude);
+  for(const c of groups.slice(0,3))applyResponse(c);
+  if(contacts.length){contactFlash=.18;lastContactCount=contacts.length}
+ }
+ function startCollisionTest(){
+  reset();probeTest={time:0,startX:body.position.x,maxX:0,contacts:0,done:false};probe.position.set(-1.05,top+h+.035,0);probe.visible=true;
  }
  function scan(hand,tolerance,position=body.position,rotation=body.quaternion,actual=false){
   inverse.set(rotation.x,rotation.y,rotation.z,rotation.w).invert();
@@ -185,7 +264,8 @@ export function createPhysicalLab(T,C,scene){
  }
  function update(dt,inputs){
   if(!active)return label;
-  for(const hand of hands)poseHand(hand,inputs.find(a=>a.slot===hand.slot));
+  contactFlash=Math.max(0,contactFlash-dt);if(!contactFlash)lastContactCount=0;
+  for(const hand of hands)poseHand(hand,probeTest&&!probeTest.done?null:inputs.find(a=>a.slot===hand.slot));
   cooldown=Math.max(0,cooldown-dt);
   if(owner){
    if(!owner.seen){release(true)}
@@ -213,12 +293,22 @@ export function createPhysicalLab(T,C,scene){
   }
   acc=Math.min(acc+Math.min(dt,.06),step*6);
   while(acc>=step){
+   const contacts=[];
    for(const hand of hands)if(hand.seen){
     moveBody(hand.anchor,hand.center,step);hand.anchor.quaternion.set(hand.q.x,hand.q.y,hand.q.z,hand.q.w);hand.anchor.angularVelocity.set(0,0,0);
-    for(const n of hand.nodes)moveBody(n.b,n.p,step);
+    moveColliders(hand,step,contacts);
    }
+   if(probeTest&&!probeTest.done){
+    probeTest.time+=step;const before=probe.position.clone();
+    probe.position.x=-1.05+Math.min(1,probeTest.time/.85)*1.75;
+    const c=responseFor(before,probe.position,.095,step);if(c){contacts.push(c);probeTest.contacts++}
+   }
+   applyContacts(contacts);
    world.step(step);acc-=step;
+   if(probeTest&&!probeTest.done){probeTest.maxX=Math.max(probeTest.maxX,body.position.x-probeTest.startX);if(probeTest.time>=1.15){probeTest.done=true;probe.visible=false}}
   }
+  if(!owner&&contactFlash>0)label='Contato físico · '+lastContactCount;
+  if(probeTest)label=probeTest.done?(probeTest.contacts&&probeTest.maxX>.055?'Teste OK · cubo deslocado':'Teste falhou · sem deslocamento'):'Testando colisão…';
   const speed=body.velocity.length();if(speed>7)body.velocity.scale(7/speed,body.velocity);
   const spin=body.angularVelocity.length();if(spin>14)body.angularVelocity.scale(14/spin,body.angularVelocity);
   if(!Number.isFinite(body.position.x+body.position.y+body.position.z)||Math.abs(body.position.x)>halfW+.65||Math.abs(body.position.z)>halfD+.65||body.position.y<floorY-1||body.position.y>5)reset();
@@ -226,7 +316,7 @@ export function createPhysicalLab(T,C,scene){
   const surface=Math.abs(body.position.x)<pedHalf&&Math.abs(body.position.z)<pedHalf&&body.position.y>top?top:floorY;
   shadow.position.set(body.position.x,surface+.008,body.position.z);marker.position.set(body.position.x,surface+.013,body.position.z);
   shadow.material.opacity=cap(.25-(body.position.y-surface)*.08,.04,.24);
-  box.material.color.setHex(owner?0xffd09b:0xffb35e);
+  box.material.color.setHex(owner?0xffd09b:contactFlash>0?0x9effca:0xffb35e);
   if(debugEnabled){let i=0;for(const hand of hands)if(hand.seen)for(const n of hand.nodes){debugMat.compose(local.set(n.b.position.x,n.b.position.y,n.b.position.z),debugQ,debugScale.setScalar(n.radius));debugMesh.setMatrixAt(i++,debugMat)}debugMesh.count=i;debugMesh.instanceMatrix.needsUpdate=true}
   return label;
  }
@@ -263,5 +353,5 @@ export function createPhysicalLab(T,C,scene){
   for(let i=0;i<21;i++)mapJoint(hand.visual[i],jointRadius(i,hand.width));
   return hand.visual;
  }
- reset();return {show,reset,update,visualPose,setDebug};
+ reset();return {show,reset,update,visualPose,setDebug,startCollisionTest,testing:()=>!!probeTest&&!probeTest.done};
 }
