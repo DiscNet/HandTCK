@@ -27,9 +27,9 @@ export function physicalPose(hand,reference,aspect){
  if(!hand||!valid(hand.landmarks)||![hand.palm,hand.centerU,hand.centerV,reference,aspect].every(Number.isFinite)||hand.palm<=0||aspect<=0)return null;
  const a=hand.landmarks,metric=valid(hand.worldLandmarks);
  // MediaPipe world landmarks are hand-relative estimated 3D coordinates, in meters.
- // Flip camera X/Y/Z to match the mirrored, Y-up Three.js scene.
- const image=a.map(p=>[-p.x*aspect,-p.y,-p.z*aspect*.72]);
- let source=metric?hand.worldLandmarks.map(p=>[-p.x,-p.y,-p.z]):image;
+ // Preserve camera X; convert down/away camera axes to up/toward-viewer world axes.
+ const image=a.map(p=>[p.x*aspect,-p.y,-p.z*aspect*.72]);
+ let source=metric?hand.worldLandmarks.map(p=>[p.x,-p.y,-p.z]):image;
  const span=p=>(dist(p[0],p[9])+dist(p[5],p[17]))*.5;
  let size=span(source);
  // Reject collapsed or implausible metric predictions; use normalized landmarks instead.
