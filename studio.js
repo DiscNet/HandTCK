@@ -152,6 +152,7 @@ $('quality').onchange = (e) => {
   setDPR(quality === 'fast' ? 0.65 : quality === 'high' ? (mobile ? 1 : 1.5) : mobile ? 0.9 : 1.15);
   trackInterval = quality === 'high' ? 30 : 0;
 };
+let stageCameraMode=false;
 let interaction = 'follow',
   handLimit = 2,
   preferredDelegate = 'GPU',
@@ -304,6 +305,7 @@ function updateFollowers(now) {
     f.seen = !!h && !h.missing;
 
     setFollowStatus(f, f.seen);
+    if(stageCameraMode)continue;
     if (handModel !== 'cube') {
       if (f.seen) recordVoxel(h, now);
       continue;
@@ -518,7 +520,7 @@ function demoView() {
   }
   const show = interaction === 'follow' && !running && handModel !== 'cube';
   $('poseBar').hidden = !show;
-  $('zoomTools').hidden = interaction !== 'follow' || handModel === 'cube';
+  $('zoomTools').hidden = stageCameraMode || interaction !== 'follow' || handModel === 'cube';
   $('stage').classList.toggle('is-live', running);
   $('previewHelp').hidden = !show;
   $('tracking').textContent = running
@@ -898,10 +900,15 @@ function renderFollowers(now, dt, k) {
 function syncInteraction() {
   demoView();
   const follow = interaction === 'follow';
-  document.querySelector('.stage-tools').hidden = follow && !running;
+  document.querySelector('.stage-tools').hidden = stageCameraMode || (follow && !running);
+  stage.classList.toggle('camera-view',stageCameraMode);
+  $('cameraView').setAttribute('aria-pressed',String(stageCameraMode));
+  $('cameraView').title=stageCameraMode?'Voltar à cena 3D':'Modo câmera';
+  $('cameraView').setAttribute('aria-label',$('cameraView').title);
+  $('reset').hidden=stageCameraMode;
   $('gestureReadout').hidden = !running;
   $('engine').hidden = !running;
-  $('hint').hidden = follow && !running;
+  $('hint').hidden = stageCameraMode || (follow && !running);
   $('camState').textContent = running ? 'Ao vivo' : follow && handModel !== 'cube' ? 'Simulação' : 'Sem câmera';
   $('faceStatus').textContent = running ? $('faceStatus').textContent : 'A câmera só liga com sua permissão.';
   $('modelSetting').hidden = !follow;
@@ -910,7 +917,7 @@ function syncInteraction() {
     : '<div><span class="num">01</span><div><strong>Localize</strong>Alinhe o cursor da mão ao cubo.</div></div><div><span class="num">02</span><div><strong>Segure</strong>Faça uma pinça ou feche a mão.</div></div><div><span class="num">03</span><div><strong>Transforme</strong>Mova, gire ou ajuste a escala. Abra para soltar.</div></div>';
   $('gripSetting').hidden = follow;
   $('sensitivitySetting').hidden = false;
-  $('handLegend').hidden = !follow;
+  $('handLegend').hidden = !follow && !stageCameraMode;
   $('instructions').textContent = follow ? followHints[mode] : modeHints[mode];
   if (!running)
     hint(
@@ -1020,10 +1027,11 @@ function extraPoints(a){
  dots.push({x:[0,5,9,13,17].reduce((sum,i)=>sum+a[i].x,0)/5,y:[0,5,9,13,17].reduce((sum,i)=>sum+a[i].y,0)/5});
  return dots;
 }
-function draw(sets,slots=[],vw=video.videoWidth,vh=video.videoHeight){
- if(!ctx||!preview||!vw||!vh)return;
- const w=Math.min(420,vw),h=Math.round(w*vh/vw);
- if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h}
+function draw(sets,slots=[],vw=video.videoWidth,vh=video.videoHeight,target=overlay){
+ const ctx=target.getContext('2d');
+ if(!ctx||(target===overlay&&!preview)||!vw||!vh)return;
+ const w=Math.min(target===overlay?420:960,vw),h=Math.round(w*vh/vw);
+ if(target.width!==w||target.height!==h){target.width=w;target.height=h}
  ctx.clearRect(0,0,w,h);
  sets.forEach((a,i)=>{
   if(a.length!==21)return;
@@ -1215,7 +1223,8 @@ function updateHands(result, captureTime) {
   setText(ui.hands, String(tracked.filter((h) => !h.missing).length));
   updateGestureReadout();
   visualDirty = true;
-  if (interaction === 'follow') updateFollowers(now);
+  if(stageCameraMode){updateFollowers(now);stageHandResult(captureTime)}
+  else if (interaction === 'follow') updateFollowers(now);
   else gesture();
 }
 function hit(h) {
@@ -1378,6 +1387,7 @@ async function initLocalTracker(token) {
   actualDelegate = config.baseOptions.delegate;
 }
 function stop() {
+  stageCameraMode=false;
   if (running) zoom = 1;
   $('endCamera').hidden = true;
   stopFace();
@@ -1469,7 +1479,7 @@ $('start').onclick = async () => {
     samplePeriod = 33;
     lowWindows = highWindows = 0;
     metricTime = performance.now();
-    detectCount = renderCount = 0;
+    detectCount = renderCount = stagePaintCount = 0;
     autoInputWidth = 480;
     lastInputMode = '';
     zoom = 1;
@@ -1695,6 +1705,8 @@ async function captureFrame(token) {
         bitmap.close();
         return;
       }
+      if(stageCameraMode&&faceReady&&!faceBusy)await offerStageFrame(bitmap,now);
+      if(token!==generation||w!==worker||!running){bitmap.close();return}
       try {
         w.postMessage({ type: 'frame', frame: bitmap, timestamp: now }, [bitmap]);
       } catch (e) {
@@ -1719,6 +1731,8 @@ async function captureFrame(token) {
         fallbackCtx.drawImage(video, 0, 0, width, height);
         source = fallbackCanvas;
       }
+      if(stageCameraMode&&faceReady&&!faceBusy&&source===fallbackCanvas)await offerStageFrame(source,now);
+      if(token!==generation||!running||!landmarker)return;
       const result = landmarker.detectForVideo(source, now);
       acceptResult(result, performance.now() - start);
       scheduleFrame(token, Math.max(1, trackInterval - (performance.now() - now)));
@@ -1776,6 +1790,8 @@ $('gesturePolicy').onchange = (e) => {
   });
 };
 // Camera preview is deliberately disconnected from the raw video layer.
+const stageCamera=$('stageCamera'),stageSkeleton=$('stageSkeleton'),stageNotice=$('stagePrivacyNotice'),stageCtx=stageCamera.getContext('2d',{alpha:true});
+let faceReady=false,stagePair=null,lastStagePaint=0,stageHasImage=false,stagePaintCount=0;
 const protectedCanvas = $('protectedPreview'),
   protectedCtx = protectedCanvas.getContext('2d', { alpha: true }),
   privacySelect = $('privacyMode'),
@@ -1787,11 +1803,52 @@ let privacyMode = 'hands',
   faceGeneration = 0,
   faceBusy = false,
   faceLastFrame = -1;
+function clearStageImage(message='Sem confirmação facial. Exibindo apenas as mãos.'){
+ stageCtx?.clearRect(0,0,stageCamera.width,stageCamera.height);stageHasImage=false;lastStagePaint=0;
+ stageNotice.textContent=message;stageNotice.hidden=!stageCameraMode;
+}
+function stageFallback(){
+ if(!stageCameraMode)return;
+ const live=tracked.filter(h=>!h.missing);
+ draw(live.map(h=>h.landmarks),live.map(h=>h.slot),video.videoWidth||640,video.videoHeight||480,stageSkeleton);
+}
+function discardStagePair(){stagePair?.frame?.close();stagePair=null}
+function paintStagePair(){
+ const p=stagePair;if(!p||!p.hands||!p.frame)return;
+ if(!stageCameraMode||!running){discardStagePair();return}
+ const frame=p.frame;
+ try{
+  if(!stageCtx)throw Error('Canvas unavailable');
+  if(stageCamera.width!==frame.width||stageCamera.height!==frame.height){stageCamera.width=frame.width;stageCamera.height=frame.height}
+  stageCtx.drawImage(frame,0,0);
+  draw(p.hands.map(h=>h.landmarks),p.hands.map(h=>h.slot),frame.width,frame.height,stageSkeleton);
+  if(privacyMode==='masked'&&protectedCtx){if(protectedCanvas.width!==frame.width||protectedCanvas.height!==frame.height){protectedCanvas.width=frame.width;protectedCanvas.height=frame.height}protectedCtx.drawImage(frame,0,0);draw(p.hands.map(h=>h.landmarks),p.hands.map(h=>h.slot),frame.width,frame.height)}
+  stageNotice.hidden=true;stageHasImage=true;lastStagePaint=performance.now();stagePaintCount++;faceMessage('Proteção facial ativa na cena');
+ }catch(e){clearStageImage();stageFallback()}finally{discardStagePair()}
+}
+function stageHandResult(timestamp){
+ if(!stageCameraMode)return;
+ if(stagePair&&stagePair.timestamp===timestamp){stagePair.hands=tracked.filter(h=>!h.missing&&h.captureTime===timestamp).map(h=>({landmarks:h.landmarks,slot:h.slot}));paintStagePair()}
+ else if(!stageHasImage)stageFallback();
+}
+async function offerStageFrame(source,timestamp){
+ if(!stageCameraMode||!faceReady||faceBusy||!faceWorker||!running)return;
+ const token=faceGeneration,w=faceWorker;faceBusy=true;discardStagePair();
+ try{
+  const frame=await createImageBitmap(source);
+  if(token!==faceGeneration||w!==faceWorker||!running||!stageCameraMode){frame.close();return}
+  stagePair={timestamp,frame:null,hands:null};
+  try{w.postMessage({type:'frame',frame,timestamp,compact:true},[frame])}catch(e){frame.close();throw e}
+  faceTimeout=setTimeout(()=>faceFailed(token),4500);
+ }catch(e){faceFailed(token)}
+}
 function clearProtected() {
   protectedCtx?.clearRect(0, 0, protectedCanvas.width, protectedCanvas.height);
 }
 function stopFace() {
   faceGeneration++;
+  faceReady=false;discardStagePair();clearStageImage('Preparando proteção facial…');
+  const sk=stageSkeleton.getContext('2d');sk?.clearRect(0,0,stageSkeleton.width,stageSkeleton.height);
   clearTimeout(faceTimer);
   clearTimeout(faceTimeout);
   faceTimer = faceTimeout = 0;
@@ -1809,6 +1866,7 @@ function faceFailed(token) {
   if (token !== faceGeneration) return;
   stopFace();
   faceMessage('Detector indisponível. Mostrando somente as mãos.');
+  clearStageImage('Proteção facial indisponível. Somente esqueletos.');stageFallback();
 }
 function scheduleFace(token, delay) {
   clearTimeout(faceTimer);
@@ -1849,22 +1907,22 @@ async function captureFace(token) {
 function startFace() {
   stopFace();
   if (!running) return;
-  if (privacyMode === 'hands') {
+  if (!stageCameraMode && privacyMode === 'hands') {
     faceMessage('Somente articulações, sem imagem da câmera.');
     return;
   }
-  if (privacyMode === 'off') {
+  if (!stageCameraMode && privacyMode === 'off') {
     faceMessage('Prévia desativada. O rastreamento continua.');
     return;
   }
-  if (!protectedCtx || typeof Worker !== 'function' || typeof createImageBitmap !== 'function') {
-    faceMessage('Detector indisponível. Mostrando somente as mãos.');
+  if (!protectedCtx || !stageCtx || typeof Worker !== 'function' || typeof createImageBitmap !== 'function') {
+    faceMessage('Detector indisponível. Mostrando somente as mãos.');clearStageImage('Proteção facial indisponível. Somente esqueletos.');stageFallback();
     return;
   }
   const token = faceGeneration;
   faceMessage('Iniciando proteção facial…');
   try {
-    const w = new Worker(new URL('./face.worker.js?v=1', location.href));
+    const w = new Worker(new URL('./face.worker.js?v=2', location.href));
     faceWorker = w;
     faceTimeout = setTimeout(() => faceFailed(token), 25000);
     w.onerror = () => faceFailed(token);
@@ -1875,11 +1933,17 @@ function startFace() {
       }
       clearTimeout(faceTimeout);
       if (m.type === 'ready') {
-        faceMessage('Proteção facial ativa');
-        scheduleFace(token, 0);
+        faceReady=true;faceMessage('Proteção facial ativa');
+        if(!stageCameraMode)scheduleFace(token, 0);
         return;
       }
       faceBusy = false;
+      if(stageCameraMode){
+       if(m.type==='masked'&&stagePair&&stagePair.timestamp===m.timestamp){stagePair.frame=m.frame;paintStagePair();return}
+       m.frame?.close();discardStagePair();
+       if(m.type==='error'){faceFailed(token);return}
+       clearStageImage();stageFallback();return;
+      }
       if (m.type === 'masked') {
         const frame = m.frame;
         try {
@@ -1918,8 +1982,15 @@ privacySelect.onchange = () => {
     ? 'Câmera desativada'
     : 'Prévia oculta';
   ctx?.clearRect(0, 0, overlay.width, overlay.height);
-  startFace();
+  if(!stageCameraMode)startFace();
   visualDirty = true;
+};
+$('cameraView').onclick=()=>{
+ stageCameraMode=!stageCameraMode;session=null;manual=null;motionSession=null;velocity.set(0,0,0);
+ syncInteraction();
+ if(stageCameraMode){clearStageImage('Preparando proteção facial…');if(running){stageFallback();startFace()}else if(!busy)$('start').click()}
+ else{startFace();resetFollowers();if(running&&interaction==='follow')updateFollowers(performance.now())}
+ visualDirty=true;
 };
 let currentTheme = 'dark';
 try {
@@ -2030,6 +2101,11 @@ function loop(now) {
   if (running && tracked.length) expireHands(now);
   if(running&&monitorTracks.size){for(const id of monitorTracks.keys())if(!tracked.some(h=>h.id===id&&!h.missing)){monitorTracks.delete(id);monitorDirty=true}}
   renderMonitor(now);
+  if(stageCameraMode&&running){
+   if(stageHasImage&&now-lastStagePaint>650){clearStageImage('Atualizando proteção facial…');stageFallback()}
+   if(now-metricTime>=1000){const sec=(now-metricTime)/1000;setText(ui.fps,String(Math.round(stagePaintCount/sec)));setText(ui.hz,String(Math.round(detectCount/sec)));setText(ui.engine,engineName+' · '+Math.round(avgInference)+' ms mãos · '+Math.round(frameCost)+' ms total');metricTime=now;stagePaintCount=detectCount=renderCount=0}
+   return;
+  }
   const k = 1 - Math.exp(-dt * smoothRate);
   displayTarget.copy(target.p);
   if (session && session === motionSession && mode === 'move' && !manual && lastResultAt) {
