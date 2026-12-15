@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#10141d" />
     <title>HandTCK — Estúdio de movimento</title>
-    <link rel="stylesheet" href="./studio.css?v=camera-view1" />
+    <link rel="stylesheet" href="./studio.css?v=captions1" />
     <style>
       [hidden] {
         display: none !important;
@@ -90,6 +90,7 @@
                   </button>
                 </div>
                 <button id="cameraView" aria-label="Modo câmera" title="Modo câmera" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="4"/></svg></button>
+                <button id="captionToggle" hidden aria-label="Ativar ou desativar legendas ao vivo" title="Legendas ao vivo" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M10 10a3 3 0 1 0 0 4M18 10a3 3 0 1 0 0 4"/></svg></button>
                 <button id="reset" aria-label="Redefinir cena" title="Redefinir cena">
                   <svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 7M3 4v7h7" /></svg>
                 </button>
@@ -109,6 +110,7 @@
               ><span><i class="right-color"></i>Direita <b id="rightStatus">—</b></span>
             </div>
             <div class="fatal" id="fatal" hidden></div>
+            <div id="liveCaptionPanel" class="live-caption-panel" hidden><div id="liveCaption" class="live-caption" hidden></div></div>
             <div class="stagefoot"><div class="hint" id="hint"></div></div>
           </section>
           <div class="testHint" id="previewHelp">
@@ -179,6 +181,7 @@
               </select>
             </div>
             <p id="faceStatus" class="privacy-status">A imagem bruta não é exibida.</p>
+            <div id="captionNotice" class="caption-notice" hidden><p id="captionStatus" role="status">Legendas desativadas.</p><small>CC usa o microfone mediante sua autorização. O serviço de voz do navegador pode processar áudio online.</small></div>
             <p class="privacy-status">Pontos brancos: 21 detectados. Coloridos: 47 estimados por mão.</p>
             <div class="readouts">
               <div><b id="hands">0</b><small>Mãos</small></div>
@@ -279,6 +282,6 @@
       </div>
     </main>
     <noscript><p class="noscript">Ative o JavaScript para usar a cena interativa.</p></noscript>
-    <script type="module" src="./studio.js?v=camera-view2"></script>
+    <script type="module" src="./studio.js?v=captions1"></script>
   </body>
 </html>
