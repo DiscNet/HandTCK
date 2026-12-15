@@ -1,9 +1,9 @@
 import { makeAnatomy } from './anatomy.js';
 import { createPhysicalLab } from './physics-lab.js?v=4';
-import { physicalPose } from './physical-pose.js?v=2';
+import { physicalPose, depthSignal } from './physical-pose.js?v=3';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
-import { matchTracks, stabilize, widthFor, recognize, gestureFeatures } from './tracking.js';
+import { matchTracks, stabilize, widthFor, recognize, gestureFeatures, stableDepth, stabilizePhysical } from './tracking.js?v=2';
 const $ = (id) => document.getElementById(id),
   stage = $('stage'),
   video = $('video'),
@@ -226,7 +226,7 @@ async function ensurePhysics(){
 $('calibrateDepth').onclick=()=>{
  const live=tracked.filter(h=>!h.missing);
  if(!live.length){setText($('depthCalibration'),'Mostre pelo menos uma mão à câmera para calibrar.');return}
- physicalReference=clamp(live.reduce((sum,h)=>sum+h.palm,0)/live.length,.045,.50);physicalCalibrated=true;
+ physicalReference=clamp(live.reduce((sum,h)=>sum+(h.depthScale??h.palm),0)/live.length,.045,.50);physicalCalibrated=true;
  physicalLab?.reset();resetFollowers();updateFollowers(performance.now());
  setText($('depthCalibration'),'Plano central calibrado. Aproxime ou afaste as mãos para mudar a profundidade.');
 };
@@ -333,7 +333,7 @@ function setFollowStatus(f, live) {
 function updateFollowers(now) {
   const visible = tracked.filter((h) => !h.missing);
   if(physicalSelected()&&visible.length&&!physicalCalibrated){
-   physicalReference=clamp(visible.reduce((sum,h)=>sum+h.palm,0)/visible.length,.045,.50);physicalCalibrated=true;
+   physicalReference=clamp(visible.reduce((sum,h)=>sum+(h.depthScale??h.palm),0)/visible.length,.045,.50);physicalCalibrated=true;
    setText($('depthCalibration'),'Plano central calibrado automaticamente. Use o botão para recalibrar.');
   }
   for (const f of followers) {
@@ -689,6 +689,7 @@ function recordVoxel(h, now) {
   if (rig.id !== h.id) {
     rig.id = h.id;
     rig.lengths = null;
+    rig.physicalLengths=null;
     rig.history.length = 0;
     rig.ready = false;
     rig.baseline = 0;
@@ -707,7 +708,7 @@ function recordVoxel(h, now) {
     rig.filter = null;
     rig.lengths = null;
   }
-  if(!physicalSelected())stabilize(rig, pts);
+  if(physicalSelected())stabilizePhysical(rig,pts);else stabilize(rig,pts);
   filterPose(rig, pts, t);
   rig.history.push({ t, points: pts });
   while (rig.history.length > 5) rig.history.shift();
@@ -721,6 +722,7 @@ function resetVoxels() {
     rig.ready = false;
     rig.baseline = 0;
     rig.filter = null;
+    rig.physicalLengths=null;
     rig.palmWidth = 0;
     rig.lastSeen = 0;
     rig.visible = false;
@@ -818,6 +820,7 @@ function renderVoxels(now, dt) {
     const h = tracked.find((h) => h.slot === rig.slot);
     const active = running && h && !h.missing && rig.history.length;
     const retained = running && h && rig.history.length;
+    const physicalGrace=physicalSelected()&&retained&&now-h.lastSeen<=150;
     if (!running) {
       const rate = !rig.ready || reduced.matches || orbit || settling ? 1 : 1 - Math.exp(-dt * 16);
       for (let j = 0; j < 21; j++) {
@@ -828,7 +831,7 @@ function renderVoxels(now, dt) {
       rig.alpha = 1;
     } else if (active) {
       // Reserve interpolation headroom only on slow inputs.
-      const delay = clamp(samplePeriod * 0.16, 4, 24);
+      const delay = physicalSelected()?clamp(samplePeriod*.08,0,12):clamp(samplePeriod * 0.16, 4, 24);
       if (samplePose(rig.history, now - delay, rig.goal)) {
         if (!rig.ready) {
           rig.goal.forEach((p, i) => rig.points[i].copy(p));
@@ -846,7 +849,7 @@ function renderVoxels(now, dt) {
     }
     const desired = !running || active || retained ? 1 : 0;
     // In the lab the collision rig and skin share exact world units; never scale a hand during reacquisition.
-    rig.alpha=physicalSelected()?(active?1:0):rig.alpha+(desired-rig.alpha)*(1-Math.exp(-dt*17));
+    rig.alpha=physicalSelected()?(active||physicalGrace?1:0):rig.alpha+(desired-rig.alpha)*(1-Math.exp(-dt*17));
     if (rig.ready && rig.alpha > 0.018) {
       if (handModel === 'anatomy'||(physicalSelected()&&handModel==='cube')) {
         if (frameCost > 46) economize = true;
@@ -1214,7 +1217,7 @@ function updateHands(result, captureTime) {
     })
     .filter((c) => c.f.palm > 0.021 && c.f.palm < 1.2)
     .slice(0, handLimit);
-  const assigned = matchTracks(candidates, prev, ratio, now),
+  const assigned = matchTracks(candidates, prev, ratio, captureTime),
     used = new Set(assigned.values()),
     next = [];
   for (const c of candidates) {
@@ -1234,7 +1237,9 @@ function updateHands(result, captureTime) {
     const elapsed = old ? clamp(captureTime - old.captureTime, 12, 160) : 1;
     const speed = (key, v) =>
       !old || old.missing ? 0 : clamp(0.4 * old[key] + (0.6 * v) / elapsed, -0.003, 0.003);
+    const depthFilter=stableDepth(depthSignal({landmarks:a,worldLandmarks:result.worldLandmarks?.[c.i],palm:f.palm},ratio),old?.depthFilter,captureTime);
     next.push({
+      depthFilter,depthScale:depthFilter?Math.exp(depthFilter.value):f.palm,
       ...state,
       pointing: f.pointing,
       vx: speed('vx', f.centerU - old?.centerU),
@@ -1636,6 +1641,7 @@ const fallbackCanvas = document.createElement('canvas'),
   fallbackCtx = fallbackCanvas.getContext('2d', { alpha: false });
 function acceptResult(result, ms, captureTime = lastInference) {
   const now = performance.now();
+  if(!result||!Number.isFinite(captureTime)||(lastCaptureSample&&captureTime<=lastCaptureSample))return;
   // The first WASM invocation includes compilation and allocation. Use the next
   // result to initialize the rolling cost instead of carrying that spike for seconds.
   const coldStart = !lastResultAt;
@@ -2187,7 +2193,7 @@ function loop(now) {
   ) {
     renderFollowers(now, dt, k);
     if(physicalSelected()&&physicalLab){
-      const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&!h.missing);return hand&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points}]:[]}):[];
+      const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&now-h.lastSeen<=150);return hand&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points,sample:hand.captureTime,stale:!!hand.missing}]:[]}):[];
       physicsState(physicalLab.update(dt,inputs));
     }
     cube.position.lerp(displayTarget, k);
