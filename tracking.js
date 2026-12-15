@@ -4,14 +4,14 @@ const cap = (n, l, h) => Math.max(l, Math.min(h, n));
 export function matchTracks(candidates, previous, aspect, now) {
   const costs = candidates.map(({ f, label, confidence }) =>
     previous.map((h) => {
-      const elapsed = cap(now - h.lastSeen, 0, 125);
+      const elapsed = cap(now - (h.captureTime??h.lastSeen), 0, 180);
       const dx = (f.centerU - h.centerU - (h.vx || 0) * elapsed) * aspect;
       const dy = f.centerV - h.centerV - (h.vy || 0) * elapsed;
       const dist = Math.hypot(dx, dy);
       const gate = cap(h.palm * 1.85 + elapsed * 0.0016, 0.19, 0.56);
-      const labelCost = label && h.label && label !== h.label ? 0.115 * (confidence || 0.55) : 0;
+      const labelCost = label && h.label && label !== h.label ? 0.22 * (confidence || 0.55) : 0;
       const sizeCost = 0.082 * Math.abs(Math.log(f.palm / h.palm));
-      return dist > gate ? Infinity : dist + labelCost + sizeCost;
+      return dist > gate ? Infinity : dist + labelCost + sizeCost + (h.missing ? .025 : 0);
     }),
   );
   let bestScore = Infinity,
@@ -148,4 +148,33 @@ export function gestureFeatures(a, aspect, worldPoints) {
     centerU: 1 - center[0] / aspect,
     centerV: center[1],
   };
+}
+
+// Time-based scalar filtering, including log-depth to suppress proportional jitter.
+// A single anomalous depth measurement cannot move a hand through the scene.
+export function stableDepth(raw,old,t){
+ if(!Number.isFinite(raw)||raw<=0)return old??null;
+ const x=Math.log(raw);
+ if(!old||t-old.t>450||t<=old.t)return {t,value:x,raw:x,velocity:0,pending:null};
+ const dt=cap((t-old.t)/1000,.008,.2);
+ let sample=x,pending=null;
+ if(Math.abs(x-old.value)>.34){
+  if(old.pending===null||Math.abs(old.pending-x)>.18){pending=x;sample=old.value;}
+ }
+ const a=(f)=>1/(1+1/(2*Math.PI*f*dt));
+ const velocity=old.velocity+( (sample-old.raw)/dt-old.velocity)*a(3);
+ const cutoff=cap(2.2+Math.abs(velocity)*1.8,2.2,16);
+ return {t,value:old.value+(sample-old.value)*a(cutoff),raw:sample,velocity,pending};
+}
+// Keep contact geometry from becoming rubbery due to framewise neural bone-length noise.
+export function stabilizePhysical(rig,points){
+ const lengths=rig.physicalLengths??=new Float32Array(21);
+ for(const base of [1,5,9,13,17])for(let i=base+1;i<=base+3;i++){
+  const p=points[i],parent=points[i-1],d=p.distanceTo(parent);
+  if(d<.005||!Number.isFinite(d))continue;
+  const ref=lengths[i]||d;
+  const bounded=cap(d,ref*.84,ref*1.16);
+  lengths[i]=ref+(bounded-ref)*.035;
+  p.sub(parent).multiplyScalar((ref*.70+bounded*.30)/d).add(parent);
+ }
 }
