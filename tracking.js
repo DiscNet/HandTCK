@@ -145,7 +145,7 @@ export function gestureFeatures(a, aspect, worldPoints) {
     extended,
     pointing: fingers[0].extended && curls >= 2,
     indexCurl: fingers[0].curled,
-    centerU: 1 - center[0] / aspect,
+    centerU: center[0] / aspect,
     centerV: center[1],
   };
 }
