@@ -1,4 +1,5 @@
 import { makeAnatomy } from './anatomy.js';
+import { createCaptions } from './captions.js?v=1';
 import { pose } from './poses.js';
 import { matchTracks, stabilize, widthFor, recognize, gestureFeatures } from './tracking.js';
 const $ = (id) => document.getElementById(id),
@@ -897,7 +898,9 @@ function renderFollowers(now, dt, k) {
     f.g.scale.lerp(scaleVec.setScalar(size * f.alpha), rate);
   }
 }
+const captions=createCaptions({button:$('captionToggle'),panel:$('liveCaptionPanel'),caption:$('liveCaption'),notice:$('captionNotice'),status:$('captionStatus'),canListen:()=>stageCameraMode&&running&&!document.hidden});
 function syncInteraction() {
+  captions.sync(stageCameraMode&&running);
   demoView();
   const follow = interaction === 'follow';
   document.querySelector('.stage-tools').hidden = stageCameraMode || (follow && !running);
@@ -1387,6 +1390,7 @@ async function initLocalTracker(token) {
   actualDelegate = config.baseOptions.delegate;
 }
 function stop() {
+  captions.stop();
   stageCameraMode=false;
   if (running) zoom = 1;
   $('endCamera').hidden = true;
