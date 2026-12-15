@@ -1,6 +1,6 @@
 // Rigid-body laboratory. Hand collider poses are driven by the rendered joint positions,
 // not by a screen cursor, gesture label, or the old pinch interaction.
-import { LAB } from './physical-pose.js?v=6';
+import { LAB } from './physical-pose.js?v=7';
 const cap=(x,a,b)=>Math.max(a,Math.min(b,x));
 const digits=[1,5,9,13,17];
 export function contactOnBox(x,y,z,h,r,tolerance){
@@ -163,7 +163,7 @@ export function createPhysicalLab(T,C,scene){
   center.copy(p[0]).add(p[5]).add(p[9]).add(p[13]).add(p[17]).multiplyScalar(.2);
   x.copy(p[17]).sub(p[5]);y.copy(p[9]).sub(p[0]);z.crossVectors(x,y);
   if(x.lengthSq()<1e-6||y.lengthSq()<1e-6||z.lengthSq()<1e-8){disableHand(hand);return}
-  const width=cap(x.length(),.22,1.6);y.normalize();z.normalize();x.crossVectors(y,z).normalize();
+  const width=x.length();y.normalize();z.normalize();x.crossVectors(y,z).normalize();
   q.setFromRotationMatrix(mat.makeBasis(x,y,z));
   const fresh=!hand.wasSeen||hand.id!==input.id;
   if(fresh&&owner===hand)release(true);
@@ -171,8 +171,8 @@ export function createPhysicalLab(T,C,scene){
   hand.projected.visible=Math.abs(center.x)<=halfW&&Math.abs(center.z)<=halfD;hand.projected.position.set(center.x,floorY+.016,center.z);
   for(const n of hand.nodes){
    n.p.copy(p[n.a]).lerp(p[n.b],n.t);
-   const radius=cap(n.r*width,.035,.18);
-   if(Math.abs(radius-n.radius)>.008){n.radius=radius;n.shape.radius=radius;n.shape.updateBoundingSphereRadius();n.body.updateBoundingRadius();n.body.aabbNeedsUpdate=true}
+   const radius=Math.max(.001,n.r*width);
+   if(Math.abs(radius-n.radius)>Math.max(.0001,radius*.01)){n.radius=radius;n.shape.radius=radius;n.shape.updateBoundingSphereRadius();n.body.updateBoundingRadius();n.body.aabbNeedsUpdate=true}
    if(fresh){n.body.position.set(n.p.x,n.p.y,n.p.z);n.body.velocity.set(0,0,0);n.body.aabbNeedsUpdate=true;n.previous.copy(n.p);n.next.copy(n.p)}
    n.body.collisionFilterMask=hand===owner||hand.stale?0:objectMask;
   }
