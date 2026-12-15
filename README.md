@@ -6,7 +6,7 @@ Workspace 3D de manipulação de objetos com as mãos, em português.
 
 Sirva a pasta como site estático. Não há build, backend, chave de API ou instalação de dependências. Para desenvolvimento local, execute `python -m http.server 8000` e abra http://localhost:8000. Em hospedagem pública, use HTTPS (necessário para a câmera).
 
-O aplicativo importa Three.js 0.170.0 e MediaPipe Tasks Vision 0.10.21 de um CDN e carrega o modelo Hand Landmarker. Requer conexão para o primeiro carregamento e suporte a WebGL 2. O modelo tenta GPU e recorre à CPU caso a inicialização falhe. Os frames da câmera são processados no navegador, sem envio ao servidor do projeto.
+O aplicativo importa Three.js 0.170.0 e MediaPipe Tasks Vision 0.10.21 de um CDN e carrega o modelo Hand Landmarker. Requer conexão para o primeiro carregamento e suporte a WebGL 2. O modelo prioriza GPU inclusive no Web Worker e recorre à CPU caso a inicialização falhe. Os frames da câmera são processados no navegador, sem envio ao servidor do projeto.
 
 ## Controles
 
@@ -22,7 +22,7 @@ O aplicativo importa Three.js 0.170.0 e MediaPipe Tasks Vision 0.10.21 de um CDN
 
 ## Arquitetura
 
-- MediaPipe Hand Landmarker: 21 landmarks por mão; até duas mãos. Inferência em Web Worker dedicado, com transferência de ImageBitmap e apenas um frame em processamento; fallback local com resolução reduzida e intervalo maior.
+- MediaPipe Hand Landmarker: 21 landmarks por mão; uma mão por padrão, duas opcionais. Inferência em Web Worker dedicado, com transferência de ImageBitmap e apenas um frame em processamento; fallback local com resolução reduzida e processamento dos frames novos.
 - Three.js: renderização, raycasting, quaternion de orientação, projeção de cursor e interpolação independente do tracking.
 - Pinça normalizada pelo tamanho da palma e histerese para evitar alternância rápida.
 - Rastreamento de mão por lateralidade e proximidade.
@@ -46,10 +46,14 @@ Referências: [MediaPipe](https://developers.google.com/edge/mediapipe/solutions
 
 ## Desempenho
 
-- Auto: adapta a densidade de pixels e o intervalo de inferência conforme o FPS medido.
+- Auto: adapta somente a densidade de pixels conforme o FPS medido, sem penalizar o rastreamento.
 - Fluido: reduz o tamanho dos frames e a resolução do canvas.
 - Qualidade: prioriza nitidez e frequência do tracking.
 - Prévia da câmera: pode ser desativada sem interromper o rastreamento.
 - O painel informa FPS visual, frequência de tracking, tempo de inferência e modo Worker/Compatibilidade. FPS visual fica sem valor quando a cena está em repouso.
 
 Para verificar, compare os modos durante um movimento contínuo, com câmera ativa. O worker precisa ser servido no mesmo domínio e caminho do index.html.
+
+### Rastreamento de baixa latência
+
+A opção Mãos rastreadas permite escolher uma mão (padrão, mais leve) ou duas. O seletor Motor permite comparar GPU (preferencial, com fallback CPU) e CPU. A câmera solicita 30 FPS; a inferência usa somente frames novos, sem filas e com intervalo-alvo de 33 ms (40 ms em Qualidade), limitado pelo hardware. A métrica Tracking/s conta exclusivamente resultados reais; o painel distingue duração da IA e duração total por frame. A posição do cubo usa extrapolação limitada a 90 ms e interpolação visual, sem inventar detecções nem manter movimento após a perda da pinça. Não há garantia de frequência mínima sem benchmark no dispositivo.
