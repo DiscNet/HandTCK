@@ -1,5 +1,5 @@
 // Camera-independent interaction coordinates. Only webcam measurements enter this mapping.
-export const LAB = Object.freeze({width:3.35,height:2.65,centerY:.18,floorY:-1.10,depth:1.38,palmSize:.60,mapWidth:4.55,mapDepth:3.85,cubeHalf:.25,pedestalTop:-.36,pedestalHalf:.53});
+export const LAB = Object.freeze({width:5.8,height:3.65,centerY:.18,floorY:-1.10,depth:2.6,palmSize:.60,mapWidth:4.55,mapDepth:3.85,cubeHalf:.25,pedestalTop:-.36,pedestalHalf:.53});
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const anchors=[0,5,9,13,17];
 const valid=a=>a?.length===21&&a.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z));
@@ -23,7 +23,14 @@ export function depthSignal(hand,aspect){
  ratios.sort((a,b)=>a-b);const median=ratios[ratios.length>>1];
  return clamp(median,hand.palm*.65,hand.palm*1.65);
 }
-export function physicalPose(hand,reference,aspect){
+// Map the camera image across the whole visible workspace at the default zoom.
+// The dimensions are derived from the viewport aspect, never from the zoom level.
+export function labWorkspace(viewAspect=1.6){
+ const a=Number.isFinite(viewAspect)?Math.max(.25,viewAspect):1.6;
+ const height=Math.max(LAB.height,4.22/a);
+ return {width:height*a,height};
+}
+export function physicalPose(hand,reference,aspect,workspace=LAB){
  if(!hand||!valid(hand.landmarks)||![hand.palm,hand.centerU,hand.centerV,reference,aspect].every(Number.isFinite)||hand.palm<=0||aspect<=0)return null;
  const a=hand.landmarks,metric=valid(hand.worldLandmarks);
  // MediaPipe world landmarks are hand-relative estimated 3D coordinates, in meters.
@@ -37,14 +44,12 @@ export function physicalPose(hand,reference,aspect){
  if(size<1e-5||!Number.isFinite(size))return null;
  const middle=mean(source),scale=LAB.palmSize/size;
  const measured=Number.isFinite(hand.depthScale)&&hand.depthScale>0?hand.depthScale:depthSignal(hand,aspect);
- const depth=clamp(Math.log((Number.isFinite(measured)&&measured>0?measured:hand.palm)/Math.max(.025,reference))*2.4,-LAB.depth,LAB.depth);
+ const depth=clamp(Math.log((Number.isFinite(measured)&&measured>0?measured:hand.palm)/Math.max(.025,reference))*3.2,-LAB.depth,LAB.depth);
  // Fixed interaction rectangle in world units, independent of the render camera and its aspect ratio.
- const u=clamp(hand.centerU,.015,.985),v=clamp(hand.centerV,.015,.985);
- const root=[(u-.5)*LAB.width,LAB.centerY+(.5-v)*LAB.height,depth];
+ const u=hand.centerU,v=hand.centerV;
+ const root=[(u-.5)*workspace.width,LAB.centerY+(.5-v)*workspace.height,depth];
  const points=source.map(p=>p.map((n,k)=>root[k]+(n-middle[k])*scale));
- // Keep the full hand above the laboratory floor, without distorting its joints.
- // The floor constrains the hand as a whole, preserving its articulation.
- const bottom=Math.min(...points.map(p=>p[1])),lift=Math.max(0,LAB.floorY+.10-bottom);
- if(lift)points.forEach(p=>p[1]+=lift);
+ // No floor, pedestal, or wall clamp on tracked hands. Only the dynamic objects
+ // are confined to the arena. Preserve every measured joint and free translation.
  return points;
 }
