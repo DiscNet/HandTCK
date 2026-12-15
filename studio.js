@@ -32,7 +32,7 @@ renderer.domElement.className = 'render';
 renderer.domElement.setAttribute('aria-label', 'Modelos 3D interativos');
 stage.prepend(renderer.domElement);
 const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 700;
-let pixelRatio = Math.min(devicePixelRatio, mobile ? 1.15 : 1.35);
+let pixelRatio = Math.min(devicePixelRatio, mobile ? 0.9 : 1.15);
 renderer.setPixelRatio(pixelRatio);
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = T.SRGBColorSpace;
@@ -113,7 +113,7 @@ let worker = null,
   framePending = false,
   frameTimer = 0,
   frameDeadline = 0,
-  trackInterval = 30,
+  trackInterval = 0,
   avgInference = 0,
   quality = 'auto',
   preview = true,
@@ -149,8 +149,8 @@ function setDPR(value) {
 $('quality').onchange = (e) => {
   quality = e.target.value;
   lowWindows = highWindows = 0;
-  setDPR(quality === 'fast' ? 0.65 : quality === 'high' ? (mobile ? 1 : 1.5) : mobile ? 1.15 : 1.35);
-  trackInterval = quality === 'high' ? 33 : 30;
+  setDPR(quality === 'fast' ? 0.65 : quality === 'high' ? (mobile ? 1 : 1.5) : mobile ? 0.9 : 1.15);
+  trackInterval = quality === 'high' ? 30 : 0;
 };
 let interaction = 'follow',
   handLimit = 2,
@@ -164,7 +164,7 @@ const velocity = V(),
   previousTarget = V(),
   displayTarget = V();
 let motionSession = null,
-  previousSampleTime = 0;
+  previousSampleTime = 0, lastCaptureSample = 0;
 let mode = 'move',
   stream = null,
   landmarker = null,
@@ -568,8 +568,8 @@ function filterPose(rig, pts, t) {
       .multiplyScalar(1 / dt);
     f.speed[i].lerp(tempA, dAlpha);
     // The wrist/palm has slightly more damping than the faster finger joints.
-    const base = (i === 0 || [5, 9, 13, 17].includes(i) ? 2.8 : 3.5) - smooth * 1.1;
-    const cutoff = clamp(base + f.speed[i].length() * (1.5 - smooth * 0.45), 1.7, 28);
+    const base = (i === 0 || [5, 9, 13, 17].includes(i) ? 6.5 : 8.5) - smooth * 2.5;
+    const cutoff = clamp(base + f.speed[i].length() * (3.5 - smooth), 4, 48);
     f.value[i].lerp(pts[i], euroAlpha(cutoff, dt));
     f.raw[i].copy(pts[i]);
     pts[i].copy(f.value[i]);
@@ -598,7 +598,7 @@ function samplePose(history, t, out) {
     u = a === b ? 0 : clamp((t - a.t) / span, 0, 1);
   // Integrate an exponentially decaying velocity. A delayed frame must not
   // pull fingertips backwards after the prediction window.
-  const horizon = Math.min(44, span * 0.85);
+  const horizon = Math.min(55, span * 0.7);
   const extra = a === b ? 0 : -horizon * Math.expm1(-Math.max(0, t - b.t) / horizon);
   for (let i = 0; i < 21; i++) {
     out[i].copy(a.points[i]).lerp(b.points[i], u);
@@ -788,7 +788,7 @@ function renderVoxels(now, dt) {
       rig.alpha = 1;
     } else if (active) {
       // Reserve interpolation headroom only on slow inputs.
-      const delay = clamp(samplePeriod * 0.44 + frameCost * 0.55, 14, 160);
+      const delay = clamp(samplePeriod * 0.16, 4, 24);
       if (samplePose(rig.history, now - delay, rig.goal)) {
         if (!rig.ready) {
           rig.goal.forEach((p, i) => rig.points[i].copy(p));
@@ -797,8 +797,8 @@ function renderVoxels(now, dt) {
           const smoothness = Number(ui.smooth.value);
           for (let i = 0; i < 21; i++) {
             const d = rig.points[i].distanceTo(rig.goal[i]);
-            const baseRate = clamp(2000 / samplePeriod, 18, 68);
-            const rate = clamp(baseRate + d * 54 - smoothness * 0.14, 16, 105);
+            const baseRate = clamp(4300 / samplePeriod, 42, 110);
+            const rate = clamp(baseRate + d * 65 - smoothness * 0.18, 32, 125);
             rig.points[i].lerp(rig.goal[i], 1 - Math.exp(-dt * rate));
           }
         }
@@ -813,7 +813,7 @@ function renderVoxels(now, dt) {
         skin.group.visible = true;
         skin.update(
           rig.points,
-          running && (quality === 'fast' || (quality === 'auto' && (pixelRatio < 0.9 || economize))),
+          running && (quality !== 'high' || economize),
           rig.alpha,
           rig.alpha < 0.3 || !running,
         );
@@ -883,7 +883,7 @@ function renderFollowers(now, dt, k) {
     f.g.visible = f.alpha > 0.015;
     const size =
       running && f.seen
-        ? sampleCube(f, now - clamp(samplePeriod * 0.88, 30, 175))
+        ? sampleCube(f, now - clamp(samplePeriod * 0.16, 4, 24))
         : (followDisplay.copy(f.p), followQuat.copy(f.q), f.s);
     const rate =
       1 -
@@ -1007,58 +1007,64 @@ document.querySelectorAll('[data-mode]').forEach(
     }),
 );
 
+// 21 measured landmarks; derived nodes are not additional AI detections.
 const connections = [
-  [0, 1],
-  [1, 2],
-  [2, 3],
-  [3, 4],
-  [0, 5],
-  [5, 6],
-  [6, 7],
-  [7, 8],
-  [5, 9],
-  [9, 10],
-  [10, 11],
-  [11, 12],
-  [9, 13],
-  [13, 14],
-  [14, 15],
-  [15, 16],
-  [13, 17],
-  [17, 18],
-  [18, 19],
-  [19, 20],
-  [17, 0],
+ [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+ [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[17,0]
 ];
-function draw(sets, slots = [], vw = video.videoWidth, vh = video.videoHeight) {
-  if (!ctx || !preview) return;
-  if (!vw || !vh) return;
-  const w = Math.min(420, vw),
-    h = Math.round((w * vh) / vw);
-  if (overlay.width !== w || overlay.height !== h) {
-    overlay.width = w;
-    overlay.height = h;
-  }
-  ctx.clearRect(0, 0, w, h);
-  sets.forEach((a, i) => {
-    ctx.strokeStyle = (slots[i] ?? i) === 1 ? '#ff8c49' : '#80b4ff';
-    ctx.fillStyle = '#fff';
-    ctx.lineWidth = Math.max(2, w / 220);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (const [j, k] of connections) {
-      ctx.moveTo(a[j].x * w, a[j].y * h);
-      ctx.lineTo(a[k].x * w, a[k].y * h);
-    }
-    ctx.stroke();
-    ctx.beginPath();
-    for (const p of a) {
-      const rad = Math.max(2.3, w / 134);
-      ctx.moveTo(p.x * w + rad, p.y * h);
-      ctx.arc(p.x * w, p.y * h, rad, 0, Math.PI * 2);
-    }
-    ctx.fill();
-  });
+const palmLinks=[[0,9],[0,13],[1,5],[1,9]];
+const mixPoint=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:(a.z||0)+((b.z||0)-(a.z||0))*t});
+function extraPoints(a){
+ const dots=connections.flatMap(([j,k])=>[mixPoint(a[j],a[k],1/3),mixPoint(a[j],a[k],2/3)]);
+ for(const [j,k] of palmLinks)dots.push(mixPoint(a[j],a[k],.5));
+ dots.push({x:[0,5,9,13,17].reduce((sum,i)=>sum+a[i].x,0)/5,y:[0,5,9,13,17].reduce((sum,i)=>sum+a[i].y,0)/5});
+ return dots;
+}
+function draw(sets,slots=[],vw=video.videoWidth,vh=video.videoHeight){
+ if(!ctx||!preview||!vw||!vh)return;
+ const w=Math.min(420,vw),h=Math.round(w*vh/vw);
+ if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h}
+ ctx.clearRect(0,0,w,h);
+ sets.forEach((a,i)=>{
+  if(a.length!==21)return;
+  const color=(slots[i]??i)===1?'#ff8c49':'#80b4ff';
+  ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle=color;
+  const lines=edges=>{ctx.beginPath();for(const [j,k] of edges){ctx.moveTo(a[j].x*w,a[j].y*h);ctx.lineTo(a[k].x*w,a[k].y*h)}ctx.stroke()};
+  ctx.globalAlpha=.42;ctx.lineWidth=Math.max(.8,w/440);lines(palmLinks);
+  ctx.globalAlpha=.95;ctx.lineWidth=Math.max(1.4,w/280);lines(connections);
+  // Thumb web: 1 CMC, 2 MCP, 3 IP, 4 tip; index base 5.
+  ctx.fillStyle=color;ctx.globalAlpha=.10;ctx.beginPath();for(const [n,j] of [0,1,5,9,13,17].entries()){const p=a[j];if(n)ctx.lineTo(p.x*w,p.y*h);else ctx.moveTo(p.x*w,p.y*h)}ctx.closePath();ctx.fill();
+  const points=(pts,rad)=>{ctx.beginPath();for(const p of pts){ctx.moveTo(p.x*w+rad,p.y*h);ctx.arc(p.x*w,p.y*h,rad,0,Math.PI*2)}ctx.fill()};
+  ctx.globalAlpha=.8;ctx.fillStyle=color;points(extraPoints(a),Math.max(.8,w/320));
+  ctx.globalAlpha=1;ctx.fillStyle='#fff';points(a,Math.max(1.6,w/200));
+ });
+ ctx.globalAlpha=1;
+}
+const monitorTracks=new Map();
+let monitorPaintAt=0,monitorDirty=false;
+function updateMonitor(hands,t){
+ const live=new Set();
+ for(const h of hands){
+  if(h.missing)continue;live.add(h.id);
+  let m=monitorTracks.get(h.id);
+  if(!m){m={slot:h.slot,from:h.landmarks.map(p=>({...p})),current:h.landmarks.map(p=>({...p})),to:h.landmarks.map(p=>({...p})),time:t,interval:33};monitorTracks.set(h.id,m)}
+  else{m.slot=h.slot;m.from=m.current.map(p=>({...p}));m.to=h.landmarks.map(p=>({...p}));m.interval=clamp(t-m.time,12,90);m.time=t}
+ }
+ for(const id of monitorTracks.keys())if(!live.has(id))monitorTracks.delete(id);
+ monitorDirty=true;
+}
+function renderMonitor(now){
+ if(!running||!preview||privacyMode!=='hands')return;
+ if(now-monitorPaintAt<29)return;
+ if(!monitorDirty&&!monitorTracks.size)return;
+ monitorPaintAt=now;monitorDirty=false;
+ const sets=[],slots=[];
+ for(const m of monitorTracks.values()){
+  const t=clamp((now-m.time)/clamp(m.interval*.48,12,42),0,1);
+  for(let i=0;i<21;i++){const p=m.current[i],a=m.from[i],b=m.to[i];p.x=a.x+(b.x-a.x)*t;p.y=a.y+(b.y-a.y)*t;p.z=a.z+(b.z-a.z)*t}
+  sets.push(m.current);slots.push(m.slot);
+ }
+ draw(sets,slots);
 }
 function palmQ(a) {
   const p = (i) => V(-a[i].x * ratio, -a[i].y, -a[i].z * ratio);
@@ -1204,10 +1210,8 @@ function updateHands(result, captureTime) {
       next.push({ ...h, missing: true, changed: false });
   if (requireOpen && next.some((h) => !h.missing && h.grip === 'open')) requireOpen = false;
   tracked = assignFollowSlots(next);
-  draw(
-    candidates.map((e) => e.a),
-    next.slice(0, candidates.length).map((h) => h.slot),
-  );
+  updateMonitor(tracked,now);
+  if(privacyMode==='masked')draw(candidates.map(e=>e.a),next.slice(0,candidates.length).map(h=>h.slot));
   setText(ui.hands, String(tracked.filter((h) => !h.missing).length));
   updateGestureReadout();
   visualDirty = true;
@@ -1382,7 +1386,7 @@ function stop() {
   frameCallback = 0;
   velocity.set(0, 0, 0);
   motionSession = null;
-  previousSampleTime = lastResultAt = 0;
+  previousSampleTime = lastResultAt = lastCaptureSample = 0;
   generation++;
   running = false;
   busy = false;
@@ -1406,6 +1410,7 @@ function stop() {
   stream = null;
   video.srcObject = null;
   tracked = [];
+  monitorTracks.clear();monitorDirty=true;
   session = null;
   resetFollowers();
   followers.forEach((f) => setFollowStatus(f, false));
@@ -1560,7 +1565,7 @@ async function initTracker(token) {
   await initLocalTracker(token);
   if (token !== generation) return;
   engineName = 'Local ' + actualDelegate;
-  trackInterval = 30;
+  trackInterval = quality === 'high' ? 30 : 0;
 }
 const fallbackCanvas = document.createElement('canvas'),
   fallbackCtx = fallbackCanvas.getContext('2d', { alpha: false });
@@ -1569,7 +1574,8 @@ function acceptResult(result, ms, captureTime = lastInference) {
   // The first WASM invocation includes compilation and allocation. Use the next
   // result to initialize the rolling cost instead of carrying that spike for seconds.
   const coldStart = !lastResultAt;
-  const dt = coldStart ? 33 : now - lastResultAt;
+  const dt = coldStart || !lastCaptureSample ? 33 : Math.max(1,captureTime-lastCaptureSample);
+  lastCaptureSample=captureTime;
   samplePeriod = samplePeriod * 0.75 + Math.min(500, dt) * 0.25;
   frameCost = frameCost ? frameCost * 0.82 + (now - lastInference) * 0.18 : now - lastInference;
   lastResultAt = now;
@@ -1614,7 +1620,7 @@ async function recoverWorker(token, message) {
     await initLocalTracker(token);
     if (token !== generation) return;
     engineName = 'Local ' + actualDelegate;
-    trackInterval = 30;
+    trackInterval = quality === 'high' ? 30 : 0;
     scheduleFrame(token, 0);
   } catch (e) {
     if (token === generation) {
@@ -1664,7 +1670,7 @@ function trackingWidth() {
 async function captureFrame(token) {
   if (token !== generation || !running || framePending) return;
   if (video.readyState < 2 || video.currentTime === lastVideo) {
-    scheduleFrame(token, 16);
+    scheduleFrame(token, 5);
     return;
   }
   const now = performance.now();
@@ -1715,7 +1721,7 @@ async function captureFrame(token) {
       }
       const result = landmarker.detectForVideo(source, now);
       acceptResult(result, performance.now() - start);
-      scheduleFrame(token, Math.max(5, trackInterval - (performance.now() - now)));
+      scheduleFrame(token, Math.max(1, trackInterval - (performance.now() - now)));
     } catch (e) {
       if (token === generation) {
         stop();
@@ -2020,6 +2026,8 @@ function loop(now) {
   const dt = Math.min(0.075, Math.max(0.001, (now - lastFrame) / 1000));
   lastFrame = now;
   if (running && tracked.length) expireHands(now);
+  if(running&&monitorTracks.size&&!tracked.some(h=>!h.missing)){monitorTracks.clear();monitorDirty=true}
+  renderMonitor(now);
   const k = 1 - Math.exp(-dt * smoothRate);
   displayTarget.copy(target.p);
   if (session && session === motionSession && mode === 'move' && !manual && lastResultAt) {
@@ -2108,7 +2116,7 @@ function loop(now) {
           lowWindows = 0;
         }
         if (highWindows >= 5) {
-          setDPR(Math.min(mobile ? 1.15 : 1.35, pixelRatio + 0.07));
+          setDPR(Math.min(mobile ? 0.9 : 1.15, pixelRatio + 0.07));
           highWindows = 0;
         }
       }
