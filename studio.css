@@ -776,3 +776,19 @@ body.focused {
     position: static;
   }
 }
+
+/* Protected camera view: identical crop and mirror for both canvases. */
+.stage-camera{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1);pointer-events:none;z-index:0}
+.stage.camera-view{background:#11151d}
+.stage.camera-view:before,.stage.camera-view .render,.stage.camera-view .stage-demo{display:none}
+.stage.camera-view .stage-camera{display:block}
+.stage.camera-view .stage-skeleton{z-index:1}
+.stage.camera-view .hud,.stage.camera-view .hand-legend,.stage.camera-view .stagefoot{z-index:3}
+.stage.camera-view .hud .pill,.stage.camera-view .hand-legend>span{background:#11151dcc;color:#f8fafc;padding:7px 10px;border-radius:9px;line-height:1.3}
+.stage.camera-view .hand-legend b{color:#fff}
+.stage.camera-view .view-actions{background:#11151dcc;color:#fff}
+.stage.camera-view .hint{background:#11151dcc;color:#fff}
+.stage-privacy-notice{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:2;max-width:calc(100% - 26px);width:max-content;text-align:center;font-size:12px;line-height:1.4;color:#e1e6ef;background:#11151de8;border:1px solid #ffffff20;padding:9px 13px;border-radius:10px;pointer-events:none}
+#cameraView[aria-pressed=true]{color:var(--orange);background:var(--field);transform:none}
+.stage.camera-view .view-actions #cameraView{color:#fff;background:#ffffff26}
+@media(max-width:680px){.stage.camera-view .hand-legend{max-width:calc(100% - 24px);left:10px;gap:4px}.stage.camera-view .hand-legend>span{padding:5px 8px}.stage.camera-view .hud{left:8px}.stage.camera-view .hud .pill{max-width:120px}}
