@@ -1,5 +1,5 @@
 import { makeAnatomy } from './anatomy.js?v=3';
-import { createPhysicalLab } from './physics-lab.js?v=17';
+import { createPhysicalLab } from './physics-lab.js?v=18';
 import { LAB, physicalPose, depthSignal, labWorkspace } from './physical-pose.js?v=9';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js?v=2';
