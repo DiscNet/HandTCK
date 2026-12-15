@@ -22,14 +22,14 @@ O aplicativo importa Three.js 0.170.0 e MediaPipe Tasks Vision 0.10.21 de um CDN
 
 ## Arquitetura
 
-- MediaPipe Hand Landmarker: 21 landmarks por mão; até duas mãos; inferência limitada a aproximadamente 22 Hz.
+- MediaPipe Hand Landmarker: 21 landmarks por mão; até duas mãos. Inferência em Web Worker dedicado, com transferência de ImageBitmap e apenas um frame em processamento; fallback local com resolução reduzida e intervalo maior.
 - Three.js: renderização, raycasting, quaternion de orientação, projeção de cursor e interpolação independente do tracking.
 - Pinça normalizada pelo tamanho da palma e histerese para evitar alternância rápida.
 - Rastreamento de mão por lateralidade e proximidade.
-- Renderização ajustada ao viewport, limite de densidade de pixels e métricas de FPS.
+- Renderização independente do rastreamento, material com cores por vértice, sem iluminação dinâmica nem MSAA; resolução adaptativa e renderização em repouso sob demanda.
 - A câmera é desligada ao sair da página ou ocultar a aba.
 
-A profundidade é uma estimativa monocular baseada no tamanho aparente da palma, não uma medição métrica. A experiência é inspirada em VR, mas não requer headset nem implementa WebXR. A inferência síncrona pode reduzir os FPS em aparelhos de entrada.
+A profundidade é uma estimativa monocular baseada no tamanho aparente da palma, não uma medição métrica. A experiência é inspirada em VR, mas não requer headset nem implementa WebXR. A inferência síncrona no modo de compatibilidade ainda pode reduzir os FPS em aparelhos de entrada. O desempenho depende da CPU, GPU e navegador; não existe garantia de 60 FPS.
 
 ## Validação manual
 
@@ -43,3 +43,13 @@ A profundidade é uma estimativa monocular baseada no tamanho aparente da palma,
 8. Teste a recusa de permissão e mudança de orientação no celular.
 
 Referências: [MediaPipe](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker), [Three.js](https://threejs.org/docs/).
+
+## Desempenho
+
+- Auto: adapta a densidade de pixels e o intervalo de inferência conforme o FPS medido.
+- Fluido: reduz o tamanho dos frames e a resolução do canvas.
+- Qualidade: prioriza nitidez e frequência do tracking.
+- Prévia da câmera: pode ser desativada sem interromper o rastreamento.
+- O painel informa FPS visual, frequência de tracking, tempo de inferência e modo Worker/Compatibilidade. FPS visual fica sem valor quando a cena está em repouso.
+
+Para verificar, compare os modos durante um movimento contínuo, com câmera ativa. O worker precisa ser servido no mesmo domínio e caminho do index.html.
