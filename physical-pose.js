@@ -42,9 +42,15 @@ export function physicalPose(hand,reference,aspect,workspace=LAB){
  // Reject collapsed or implausible metric predictions; use normalized landmarks instead.
  if(metric&&(!(size>.012&&size<.25)||dist(source[5],source[17])<size*.18||dist(source[0],source[9])<size*.18)){source=image;size=span(source)}
  if(size<1e-5||!Number.isFinite(size))return null;
- const middle=mean(source),scale=LAB.palmSize/size;
+ const middle=mean(source);
  const measured=Number.isFinite(hand.depthScale)&&hand.depthScale>0?hand.depthScale:depthSignal(hand,aspect);
- const depth=clamp(Math.log((Number.isFinite(measured)&&measured>0?measured:hand.palm)/Math.max(.025,reference))*3.2,-LAB.depth,LAB.depth);
+ const apparent=Number.isFinite(measured)&&measured>0?measured:hand.palm;
+ // Use the same uniform image-to-world scale on every axis. The 3D landmarks
+ // supply the relative proportions; apparent palm size supplies the free scale.
+ // Do not normalize each hand to a fixed world-space palm size.
+ const unit=Math.min(workspace.height,workspace.width/aspect);
+ const scale=apparent*unit/size;
+ const depth=clamp(Math.log(apparent/Math.max(.025,reference))*3.2,-LAB.depth,LAB.depth);
  // Fixed interaction rectangle in world units, independent of the render camera and its aspect ratio.
  const u=hand.centerU,v=hand.centerV;
  const root=[(u-.5)*workspace.width,LAB.centerY+(.5-v)*workspace.height,depth];
