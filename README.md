@@ -68,3 +68,15 @@ A opção Mãos rastreadas permite escolher uma mão (padrão, mais leve) ou dua
 - O classificador usa os landmarks existentes, sem carregar outro modelo de IA. A largura de inferência no mobile foi ligeiramente aumentada para preservar detalhes dos dedos.
 
 Validação: testes sintéticos de mão aberta, pinça, mão fechada, histerese, confirmação temporal, rejeição de falsa pinça por profundidade e soltura. Ainda é necessária validação com câmera física, diferentes ângulos, iluminação e distância.
+
+## Interface e privacidade facial
+
+A interface foi reformulada a partir dos conceitos visuais de VimoBR (DiscNet/Spoti, tools-ui.css): base neutra, navegação compacta, seletor com lente móvel, hierarquia tipográfica, alternância de tema persistente e controles avançados recolhíveis. Os acentos laranja e azul preservam a identidade HandTCK. Não há blur animado nem um segundo contexto WebGL decorativo.
+
+A câmera dispõe de três modos de visualização:
+
+- Rosto oculto (padrão): o worker facial usa FaceDetector nativo quando disponível ou MediaPipe BlazeFace local. Cada frame exibido é composto pelo worker com máscara opaca ampliada sobre todas as faces detectadas. O vídeo bruto permanece invisível. Quando não há confirmação facial, há erro ou o navegador não é compatível, somente o esqueleto das mãos é mostrado.
+- Somente mãos: somente landmarks das mãos, sem qualquer pixel de vídeo. Esta é a opção mais confiável para nunca ver o próprio rosto.
+- Sem prévia: nenhuma imagem ou esqueleto na área da câmera; rastreamento continua.
+
+O worker de face funciona independentemente do rastreador das mãos, com resolução reduzida, apenas um frame em processamento e intervalo adaptado ao custo da inferência. A máscara é aplicada ao mesmo frame analisado, nunca a vídeo bruto ao vivo. Detecção facial não identifica pessoas, não salva imagens e não envia frames ao servidor. Detecção pode falhar em rostos parcialmente ocultos ou múltiplas pessoas; somente o modo Somente mãos garante que nenhum pixel da câmera apareça. Testes de sintaxe e integração estática foram realizados; validação visual e benchmark em dispositivo físico continuam pendentes.
