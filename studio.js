@@ -1,5 +1,5 @@
 import { makeAnatomy } from './anatomy.js';
-import { createCaptions } from './captions.js?v=1';
+import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
 import { matchTracks, stabilize, widthFor, recognize, gestureFeatures } from './tracking.js';
 const $ = (id) => document.getElementById(id),
