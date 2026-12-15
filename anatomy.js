@@ -341,17 +341,17 @@ export function makeAnatomy(T, scene, slot) {
     dirs = [vec(), vec(), vec()];
   const ends = Array.from({ length: 9 }, vec);
   let span = 0;
-  function update(p, light, alpha, reset) {
+  function update(p, light, alpha, reset, freeProportions=false) {
     kn.copy(p[5]).add(p[9]).add(p[13]).add(p[17]).multiplyScalar(0.25);
     x.subVectors(p[17], p[5]);
     y.subVectors(kn, p[0]);
     const length = y.length(),
-      measure = T.MathUtils.clamp(x.length(), length * 0.63, length * 1.17);
+      measure = freeProportions?x.length():T.MathUtils.clamp(x.length(), length * 0.63, length * 1.17);
     if (length < 0.001 || x.lengthSq() < 1e-8 || q.crossVectors(x, y).lengthSq() < 1e-10) {
       group.visible = false;
       return;
     }
-    span = !span || reset ? measure : span + (measure - span) * 0.52;
+    span = freeProportions || !span || reset ? measure : span + (measure - span) * 0.52;
     const w = span;
     y.normalize();
     z.crossVectors(x, y).normalize();
