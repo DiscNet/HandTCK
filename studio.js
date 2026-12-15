@@ -1,5 +1,5 @@
 import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=8';
+import { createPhysicalLab } from './physics-lab.js?v=9';
 import { LAB, physicalPose, depthSignal } from './physical-pose.js?v=4';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
@@ -226,6 +226,13 @@ async function ensurePhysics(){
  catch(e){console.error('Motor físico indisponível',e);physicsFailed=true;physicsState('Falha ao carregar a física. Pressione Redefinir.')}
  finally{physicsLoading=false}
 }
+$('collisionTest').onclick=async()=>{
+ if(!physicalSelected())return;
+ if(physicsFailed){physicsFailed=false;if(physicalLab)physicalLab.reset()}
+ if(!physicalLab)await ensurePhysics();
+ if(!physicalLab||!physicalSelected())return;
+ physicalLab.startCollisionTest();visualDirty=true;
+};
 $('collisionDebug').onchange=e=>{physicalLab?.setDebug(e.target.checked);visualDirty=true};
 $('calibrateDepth').onclick=()=>{
  const live=tracked.filter(h=>!h.missing);
@@ -2214,7 +2221,7 @@ function loop(now) {
     1 - Math.abs(cube.quaternion.dot(target.q)) > 0.000001 ||
     Math.abs(cube.scale.x - target.s) > 0.001;
   if (
-    (physicalSelected()&&running) || moving ||
+    (physicalSelected()&&(running||physicalLab?.testing())) || moving ||
     visualDirty ||
     manual ||
     settling ||
