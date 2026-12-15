@@ -316,8 +316,11 @@ export function createPhysicalLab(T,C,scene){
    }
    applyContacts(contacts,step);
    world.step(step);acc-=step;
-   const speed=body.velocity.length(),limit=owner?3:1.8;
-   if(speed>limit)body.velocity.scale(limit/speed,body.velocity);
+   // Keep normal falling under gravity. Bound horizontal contact speed and
+   // upward launch independently instead of slowing every falling object.
+   const speed=Math.hypot(body.velocity.x,body.velocity.z),limit=owner?3:1.8;
+   if(speed>limit){body.velocity.x*=limit/speed;body.velocity.z*=limit/speed}
+   body.velocity.y=cap(body.velocity.y,-5,owner?3:.7);
    const spin=body.angularVelocity.length(),spinLimit=owner?5:3;
    if(spin>spinLimit)body.angularVelocity.scale(spinLimit/spin,body.angularVelocity);
    if(probeTest&&!probeTest.done){probeTest.maxX=Math.max(probeTest.maxX,body.position.x-probeTest.startX);if(probeTest.time>=1.15){probeTest.done=true;probe.visible=false}}
