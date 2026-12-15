@@ -46,7 +46,7 @@ export function createPhysicalLab(T,C,scene){
  world.addBody(body);
  const ground=new C.Body({mass:0,shape:new C.Plane(),collisionFilterGroup:groundMask,collisionFilterMask:objectMask});
  ground.position.set(0,floorY,0);ground.quaternion.setFromEuler(-Math.PI/2,0,0);world.addBody(ground);
- const v=()=>new T.Vector3(),center=v(),x=v(),y=v(),z=v(),local=v(),inverse=new T.Quaternion(),mat=new T.Matrix4(),q=new T.Quaternion();
+ const v=()=>new T.Vector3(),center=v(),x=v(),y=v(),z=v(),local=v(),inverse=new T.Quaternion(),mat=new T.Matrix4(),q=new T.Quaternion(),heldOffset=v(),heldRotation=new T.Quaternion(),expectedCenter=v(),expectedRotation=new T.Quaternion(),motion=v();
  const samples=[];
  // Two spheres per phalanx approximate a capsule chain. Palm has five contact zones.
  for(let d=0;d<5;d++)for(let k=0;k<3;k++)for(const t of [.28,.78])samples.push({a:digits[d]+k,b:digits[d]+k+1,t,group:d,r:(d===0?.112:d===4?.077:.095)*(1-k*.14)});
@@ -59,11 +59,14 @@ export function createPhysicalLab(T,C,scene){
    b.position.set(0,-20,0);world.addBody(b);
    return {...s,shape,b,p:v(),radius:.08};
   });
-  return {slot,id:null,seen:false,wasSeen:false,nodes,anchor,center:v(),q:new T.Quaternion(),width:0,contacts:[]};
+  const projected=new T.Mesh(new T.RingGeometry(.115,.15,24),new T.MeshBasicMaterial({color:slot?0xff9459:0x80acff,transparent:true,opacity:.72,side:T.DoubleSide,depthWrite:false}));
+  projected.rotation.x=-Math.PI/2;projected.visible=false;root.add(projected);
+  return {slot,id:null,seen:false,wasSeen:false,nodes,anchor,center:v(),q:new T.Quaternion(),width:0,contacts:[],projected};
  });
  let lock=null,owner=null,holdLost=0,gripAge=0,cooldown=0,acc=0,label='Cubo livre',lastVelocity=v(),anchorLast=v(),active=false;
  function disableHand(hand){
-  hand.seen=false;hand.wasSeen=false;hand.id=null;hand.contacts=[];
+  if(!hand.wasSeen&&!hand.seen)return;
+  hand.seen=false;hand.wasSeen=false;hand.id=null;hand.contacts=[];hand.projected.visible=false;
   for(const n of hand.nodes){n.b.collisionFilterMask=0;n.b.velocity.set(0,0,0);n.b.position.set(0,-20,0);n.b.aabbNeedsUpdate=true}
   hand.anchor.velocity.set(0,0,0);
  }
@@ -93,7 +96,9 @@ export function createPhysicalLab(T,C,scene){
   const width=cap(x.length(),.22,1.6);y.normalize();z.normalize();x.crossVectors(y,z).normalize();
   q.setFromRotationMatrix(mat.makeBasis(x,y,z));
   const fresh=!hand.wasSeen||hand.id!==input.id;
+  if(fresh&&owner===hand)release(true);
   hand.seen=true;hand.wasSeen=true;hand.id=input.id;hand.center.copy(center);hand.q.copy(q);hand.width=width;
+  hand.projected.visible=true;hand.projected.position.set(center.x,floorY+.016,center.z);
   for(const n of hand.nodes){
    n.p.copy(p[n.a]).lerp(p[n.b],n.t);
    const radius=cap(n.r*width,.028,.15);
@@ -111,11 +116,11 @@ export function createPhysicalLab(T,C,scene){
   const factor=Math.min(1/dt,7/Math.max(.0001,dist));
   b.velocity.set(dx*factor,dy*factor,dz*factor);b.aabbNeedsUpdate=true;
  }
- function scan(hand,tolerance){
-  inverse.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w).invert();
+ function scan(hand,tolerance,position=body.position,rotation=body.quaternion){
+  inverse.set(rotation.x,rotation.y,rotation.z,rotation.w).invert();
   const contacts=[];
   for(const n of hand.nodes){
-   local.copy(n.p).sub(body.position).applyQuaternion(inverse);
+   local.copy(n.p).sub(position).applyQuaternion(inverse);
    const c=contactOnBox(local.x,local.y,local.z,h,n.radius,tolerance);
    if(c)contacts.push({...c,group:n.group});
   }
@@ -125,6 +130,8 @@ export function createPhysicalLab(T,C,scene){
   owner=hand;holdLost=0;gripAge=0;lastVelocity.set(0,0,0);anchorLast.copy(hand.center);
   hand.anchor.position.set(hand.center.x,hand.center.y,hand.center.z);hand.anchor.quaternion.set(hand.q.x,hand.q.y,hand.q.z,hand.q.w);
   hand.anchor.velocity.set(0,0,0);
+  inverse.copy(hand.q).invert();heldOffset.copy(body.position).sub(hand.center).applyQuaternion(inverse);
+  heldRotation.copy(inverse).multiply(q.set(body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w));
   // Preserve current object pose relative to the tracked palm: no teleport or snap to a 2D target.
   lock=new C.LockConstraint(hand.anchor,body,{maxForce:65,collideConnected:false});world.addConstraint(lock);
   for(const n of hand.nodes)n.b.collisionFilterMask=0;
@@ -138,8 +145,12 @@ export function createPhysicalLab(T,C,scene){
    if(!owner.seen){release(true)}
    else{
     gripAge+=dt;
-    lastVelocity.lerp(v().copy(owner.center).sub(anchorLast).multiplyScalar(1/Math.max(.008,dt)),.5);anchorLast.copy(owner.center);
-    if(scan(owner,.14))holdLost=0;else holdLost+=dt;
+    lastVelocity.lerp(motion.copy(owner.center).sub(anchorLast).multiplyScalar(1/Math.max(.008,dt)),.5);anchorLast.copy(owner.center);
+    // Check continuing finger opposition relative to the constraint's intended pose,
+    // not a lagging dynamic body. This distinguishes an opening hand from rapid transport.
+    expectedCenter.copy(heldOffset).applyQuaternion(owner.q).add(owner.center);
+    expectedRotation.copy(owner.q).multiply(heldRotation);
+    if(scan(owner,.095,expectedCenter,expectedRotation))holdLost=0;else holdLost+=dt;
     if(holdLost>.13&&gripAge>.13)release(false);
    }
   }
