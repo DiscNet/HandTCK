@@ -43,6 +43,29 @@ export function physicalPose(hand,reference,aspect,workspace=LAB){
  if(metric&&(!(size>.012&&size<.25)||dist(source[5],source[17])<size*.18||dist(source[0],source[9])<size*.18)){source=image;size=span(source)}
  if(size<1e-5||!Number.isFinite(size))return null;
  const middle=mean(source);
+ // The metric model supplies depth, while image landmarks directly constrain
+ // the projected fingers. Fit their shared scale from the palm before refining.
+ if(source!==image){
+  const imageMiddle=mean(image);
+  let dot=0,energy=0,imageEnergy=0;
+  for(const i of anchors)for(let k=0;k<2;k++){
+   const a=source[i][k]-middle[k],b=image[i][k]-imageMiddle[k];
+   dot+=a*b;energy+=a*a;imageEnergy+=b*b;
+  }
+  const gain=dot/Math.max(1e-9,energy),agreement=dot/Math.sqrt(Math.max(1e-12,energy*imageEnergy));
+  if(gain>.05&&gain<100&&agreement>.88){
+   const refined=source.map(p=>p.slice());
+   for(const base of [1,5,9,13,17])for(let i=base+1;i<=base+3;i++){
+    const observed=image[i].map((v,k)=>(v-image[i-1][k])/gain);
+    const bone=source[i].map((v,k)=>v-source[i-1][k]);
+    const correction=[observed[0]-bone[0],observed[1]-bone[1],0];
+    const limit=Math.hypot(...bone)*.35,len=Math.hypot(...correction);
+    const weight=(.35+.1*(i-base-1))*Math.min(1,limit/Math.max(1e-9,len));
+    refined[i]=refined[i-1].map((v,k)=>v+bone[k]+weight*correction[k]);
+   }
+   source=refined;
+  }
+ }
  const measured=Number.isFinite(hand.depthScale)&&hand.depthScale>0?hand.depthScale:depthSignal(hand,aspect);
  const apparent=Number.isFinite(measured)&&measured>0?measured:hand.palm;
  // Use the same uniform image-to-world scale on every axis. The 3D landmarks
