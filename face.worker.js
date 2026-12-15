@@ -9,7 +9,8 @@ function validFace(d,w,h){
  const score=d.categories?.[0]?.score;if(Number.isFinite(score)&&score<.60)return null;
  const k=d.keypoints;
  // BlazeFace: eyes, nose, mouth, ears. Reject implausible arrangements rather than censoring hands.
- if(k?.length>=4){
+ if(k?.length<4||!k)return null;
+ {
   const [e1,e2,n,m]=k.map(p=>({x:p.x*w,y:p.y*h}));
   if(![e1,e2,n,m].every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)))return null;
   const ex=(e1.x+e2.x)/2,ey=(e1.y+e2.y)/2;
@@ -67,7 +68,7 @@ self.onmessage=async({data:m})=>{
    const boxes=result.map(d=>validFace(d,iw,ih));
    // Do not publish any image when the facial result is uncertain.
    const confirmed=boxes.length>0&&boxes.every(b=>b&&previous.some(p=>near(p,b)))&&previous.every(p=>boxes.some(b=>b&&near(p,b)));
-   previous=boxes.filter(Boolean);
+   previous=boxes.every(Boolean)?boxes:[];
    if(!confirmed){self.postMessage({type:'empty',timestamp:m.timestamp});return}
    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
    ctx.drawImage(frame,0,0,w,h);
