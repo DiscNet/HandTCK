@@ -1,5 +1,5 @@
 import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=1';
+import { createPhysicalLab } from './physics-lab.js?v=2';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
 import { matchTracks, stabilize, widthFor, recognize, gestureFeatures } from './tracking.js';
@@ -200,9 +200,9 @@ const followHints = {
   scale: 'Aproxime ou afaste as mãos para mudar o tamanho.',
 };
 let handModel = 'anatomy';
-let physicalLab=null,physicsLoading=false,physicsFailed=false,physicalReference=.16;
+let physicalLab=null,physicsLoading=false,physicsFailed=false,physicalReference=.16,physicalCalibrated=false;
 const physicalSelected=()=>interaction==='physics'&&!stageCameraMode;
-function physicsState(text){setText($('physicsState'),text);$('physicsHud').dataset.held=String(text.startsWith('Segurando'))}
+function physicsState(text){setText($('physicsState'),text);const held=String(text.startsWith('Segurando'));if($('physicsHud').dataset.held!==held)$('physicsHud').dataset.held=held}
 async function ensurePhysics(){
  if(physicalLab||physicsLoading||physicsFailed)return;
  physicsLoading=true;physicsState('Carregando física…');
@@ -213,7 +213,7 @@ async function ensurePhysics(){
 $('calibrateDepth').onclick=()=>{
  const live=tracked.filter(h=>!h.missing);
  if(!live.length){setText($('depthCalibration'),'Mostre pelo menos uma mão à câmera para calibrar.');return}
- physicalReference=clamp(live.reduce((sum,h)=>sum+h.palm,0)/live.length,.045,.50);
+ physicalReference=clamp(live.reduce((sum,h)=>sum+h.palm,0)/live.length,.045,.50);physicalCalibrated=true;
  physicalLab?.reset();resetFollowers();updateFollowers(performance.now());
  setText($('depthCalibration'),'Plano central calibrado. Aproxime ou afaste as mãos para mudar a profundidade.');
 };
@@ -319,6 +319,10 @@ function setFollowStatus(f, live) {
 }
 function updateFollowers(now) {
   const visible = tracked.filter((h) => !h.missing);
+  if(physicalSelected()&&visible.length&&!physicalCalibrated){
+   physicalReference=clamp(visible.reduce((sum,h)=>sum+h.palm,0)/visible.length,.045,.50);physicalCalibrated=true;
+   setText($('depthCalibration'),'Plano central calibrado automaticamente. Use o botão para recalibrar.');
+  }
   for (const f of followers) {
     const h = tracked.find((h) => h.slot === f.slot);
     f.seen = !!h && !h.missing;
@@ -395,8 +399,8 @@ function updateFollowers(now) {
           : 'Buscando mãos',
     visible.length > 0,
   );
-  $('hint').hidden = visible.length > 0;
-  hint('Mostre as mãos à câmera para ativar os modelos.');
+  $('hint').hidden = stageCameraMode || (visible.length > 0&&!physicalSelected());
+  hint(physicalSelected()?(visible.length?'Aproxime os dedos de lados opostos. Abra a mão para soltar.':'Mostre as mãos à câmera para interagir com o cubo.'):'Mostre as mãos à câmera para ativar os modelos.');
   visualDirty = true;
 }
 // Articulated voxel rigs: one instanced draw call per hand, all 21 landmarks.
@@ -656,7 +660,8 @@ function buildPose(h, rig) {
       : V((clamp(centerU, 0.01, 0.99) - 0.5) * aspect * unit, (0.5 - clamp(centerV, 0.01, 0.99)) * unit, depth);
   const z0 = (a[0].z + a[5].z + a[9].z + a[13].z + a[17].z) / 5;
   const size = mode === 'scale' ? clamp(palm / rig.baseline, 0.65, 1.65) : 1;
-  const localScale=physical?clamp(physicalReference/palm,.60,1.65):size*zoom;
+  // Normalize the palm size in the shared interaction space. Apparent camera size controls depth, not object reach.
+  const localScale=physical?clamp(.72/Math.max(.08,palm*unit),.40,3.2):size*zoom;
   return a.map((p) =>
     V(
       root.x + (1 - p.x - centerU) * aspect * unit * localScale,
@@ -1420,7 +1425,8 @@ async function initLocalTracker(token) {
 function stop() {
   captions.stop();
   stageCameraMode=false;
-  physicalLab?.reset();
+  physicalLab?.reset();physicalCalibrated=false;physicalReference=.16;
+  setText($('depthCalibration'),'Mostre as mãos numa distância confortável para calibrar o plano central.');
   if (running) zoom = 1;
   $('endCamera').hidden = true;
   stopFace();
@@ -2152,7 +2158,7 @@ function loop(now) {
     1 - Math.abs(cube.quaternion.dot(target.q)) > 0.000001 ||
     Math.abs(cube.scale.x - target.s) > 0.001;
   if (
-    physicalSelected() || moving ||
+    (physicalSelected()&&running) || moving ||
     visualDirty ||
     manual ||
     settling ||
