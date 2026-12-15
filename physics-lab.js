@@ -1,5 +1,6 @@
 // Rigid-body laboratory. Hand collider poses are driven by the rendered joint positions,
 // not by a screen cursor, gesture label, or the old pinch interaction.
+import { LAB } from './physical-pose.js?v=1';
 const cap=(x,a,b)=>Math.max(a,Math.min(b,x));
 const digits=[1,5,9,13,17];
 export function contactOnBox(x,y,z,h,r,tolerance){
@@ -28,7 +29,7 @@ export function opposingContacts(contacts,h){
  return false;
 }
 export function createPhysicalLab(T,C,scene){
- const h=.32,floorY=-1.28,step=1/90,handMask=2,objectMask=1,groundMask=4;
+ const h=.32,floorY=LAB.floorY,mapSize=8,step=1/90,handMask=2,objectMask=1,groundMask=4;
  const world=new C.World({gravity:new C.Vec3(0,-9.2,0),allowSleep:false});
  world.solver.iterations=14;world.solver.tolerance=.001;
  world.defaultContactMaterial.friction=.78;world.defaultContactMaterial.restitution=.12;
@@ -36,16 +37,16 @@ export function createPhysicalLab(T,C,scene){
  const box=new T.Mesh(new T.BoxGeometry(h*2,h*2,h*2),new T.MeshStandardMaterial({color:0xffb35e,roughness:.36,metalness:.12}));
  box.add(new T.LineSegments(new T.EdgesGeometry(box.geometry),new T.LineBasicMaterial({color:0xffe4bb,transparent:true,opacity:.88})));
  root.add(box);
- const floor=new T.Mesh(new T.BoxGeometry(12,.055,9),new T.MeshStandardMaterial({color:0x243247,roughness:.95,transparent:true,opacity:.78}));
+ const floor=new T.Mesh(new T.BoxGeometry(mapSize,.055,mapSize),new T.MeshStandardMaterial({color:0x243247,roughness:.95}));
  floor.position.set(0,floorY-.028,0);root.add(floor);
- const grid=new T.GridHelper(12,24,0x7f9bbc,0x46596f);grid.position.y=floorY+.004;grid.material.transparent=true;grid.material.opacity=.32;root.add(grid);
+ const grid=new T.GridHelper(mapSize,16,0x7f9bbc,0x46596f);grid.position.y=floorY+.006;grid.material.transparent=true;grid.material.opacity=.42;grid.material.depthWrite=false;root.add(grid);
  const marker=new T.Mesh(new T.RingGeometry(.17,.24,32),new T.MeshBasicMaterial({color:0xf8bb78,transparent:true,opacity:.65,side:T.DoubleSide,depthWrite:false}));
  marker.rotation.x=-Math.PI/2;root.add(marker);
  const shadow=new T.Mesh(new T.CircleGeometry(.42,32),new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.24,depthWrite:false}));shadow.rotation.x=-Math.PI/2;root.add(shadow);
  const body=new C.Body({mass:.48,shape:new C.Box(new C.Vec3(h,h,h)),linearDamping:.14,angularDamping:.22,collisionFilterGroup:objectMask,collisionFilterMask:handMask|groundMask});
  world.addBody(body);
- const ground=new C.Body({mass:0,shape:new C.Plane(),collisionFilterGroup:groundMask,collisionFilterMask:objectMask});
- ground.position.set(0,floorY,0);ground.quaternion.setFromEuler(-Math.PI/2,0,0);world.addBody(ground);
+ const ground=new C.Body({mass:0,shape:new C.Box(new C.Vec3(mapSize/2,.0275,mapSize/2)),collisionFilterGroup:groundMask,collisionFilterMask:objectMask});
+ ground.position.set(0,floorY-.0275,0);world.addBody(ground);
  const v=()=>new T.Vector3(),center=v(),x=v(),y=v(),z=v(),local=v(),inverse=new T.Quaternion(),mat=new T.Matrix4(),q=new T.Quaternion(),heldOffset=v(),heldRotation=new T.Quaternion(),expectedCenter=v(),expectedRotation=new T.Quaternion(),motion=v();
  const samples=[];
  // Two spheres per phalanx approximate a capsule chain. Palm has five contact zones.
@@ -84,7 +85,7 @@ export function createPhysicalLab(T,C,scene){
   for(const hand of hands)disableHand(hand);
   body.position.set(0,floorY+h+.018,0);body.quaternion.set(0,0,0,1);
   body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0);body.force.set(0,0,0);body.torque.set(0,0,0);body.aabbNeedsUpdate=true;body.wakeUp();
-  box.position.copy(body.position);box.quaternion.copy(body.quaternion);acc=cooldown=holdLost=gripAge=0;label='Cubo livre';lastVelocity.set(0,0,0);
+  box.position.copy(body.position);box.quaternion.copy(body.quaternion);shadow.position.set(0,floorY+.008,0);marker.position.set(0,floorY+.013,0);acc=cooldown=holdLost=gripAge=0;label='Cubo livre';lastVelocity.set(0,0,0);
  }
  function show(value){root.visible=value;if(active!==value){active=value;reset()}}
  function poseHand(hand,input){
@@ -172,7 +173,7 @@ export function createPhysicalLab(T,C,scene){
   }
   const speed=body.velocity.length();if(speed>7)body.velocity.scale(7/speed,body.velocity);
   const spin=body.angularVelocity.length();if(spin>14)body.angularVelocity.scale(14/spin,body.angularVelocity);
-  if(!Number.isFinite(body.position.x+body.position.y+body.position.z)||Math.abs(body.position.x)>6||Math.abs(body.position.z)>5||body.position.y<-3||body.position.y>6)reset();
+  if(!Number.isFinite(body.position.x+body.position.y+body.position.z)||Math.abs(body.position.x)>mapSize/2+.65||Math.abs(body.position.z)>mapSize/2+.65||body.position.y<-3||body.position.y>6)reset();
   box.position.copy(body.position);box.quaternion.copy(body.quaternion);
   shadow.position.set(body.position.x,floorY+.008,body.position.z);marker.position.set(body.position.x,floorY+.013,body.position.z);
   shadow.material.opacity=cap(.25-(body.position.y-floorY)*.06,.04,.24);
