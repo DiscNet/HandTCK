@@ -204,7 +204,32 @@ export function smoothPhysicalPose(points,previous,t,smooth=.2){
   const cutoff=cap(4.2-smooth*1.6+speed*.95,2.5,27);
   return p.map((v,k)=>mix(previous.shape[i][k],v,a(cutoff)));
  });
- return {t,root:filteredRoot,scale:filteredScale,shape:filteredShape,rawRoot:root,rawScale:scale,rawShape:shape,velocity,scaleSpeed};
+ // Track each phalanx relative to its parent, rather than smoothing the tip
+ // independently of the joint beneath it. No fixed bone-length template.
+ const rawSegments=Array(21).fill(null),pendingSegments=Array(21).fill(null);
+ const diff=(p,q)=>p.map((v,k)=>v-q[k]);
+ const norm=p=>Math.hypot(...p);
+ for(const base of [1,5,9,13,17])for(let i=base+1;i<=base+3;i++){
+  const measured=diff(shape[i],shape[i-1]);
+  const lastRaw=previous.rawSegments?.[i]??diff(previous.rawShape[i],previous.rawShape[i-1]);
+  const lastFiltered=diff(previous.shape[i],previous.shape[i-1]);
+  const ratio=norm(measured)/Math.max(.0001,norm(lastRaw));
+  let target=measured;
+  // Reject an isolated collapsed or elongated segment, but accept a confirmed
+  // change on the next observation. This is temporal, not a size restriction.
+  if(ratio<.48||ratio>2.05){
+   const pending=previous.pendingSegments?.[i];
+   if(!pending||distance(pending,measured)>Math.max(.025,norm(measured)*.3)){
+    pendingSegments[i]=measured;target=lastRaw;
+   }
+  }
+  rawSegments[i]=target;
+  const speed=distance(target,lastRaw)/dt;
+  const cutoff=cap(4.8-smooth*1.5+speed*2.2,3,36);
+  const segment=lastFiltered.map((v,k)=>mix(v,target[k],a(cutoff)));
+  filteredShape[i]=filteredShape[i-1].map((v,k)=>v+segment[k]);
+ }
+ return {t,root:filteredRoot,scale:filteredScale,shape:filteredShape,rawRoot:root,rawScale:scale,rawShape:shape,rawSegments,pendingSegments,velocity,scaleSpeed};
 }
 export function writePhysicalPose(state,points){
  for(let i=0;i<21;i++)points[i].set(...state.shape[i].map((v,k)=>state.root[k]+v*state.scale));
