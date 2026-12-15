@@ -1,5 +1,5 @@
 import { makeAnatomy } from './anatomy.js';
-import { createPhysicalLab } from './physics-lab.js?v=9';
+import { createPhysicalLab } from './physics-lab.js?v=10';
 import { LAB, physicalPose, depthSignal } from './physical-pose.js?v=4';
 import { createCaptions } from './captions.js?v=2';
 import { pose } from './poses.js';
@@ -218,7 +218,7 @@ function updateSceneCamera(){
  }else{cam.position.set(0,0,11);cam.lookAt(0,0,0);cam.zoom=1}
  cam.updateMatrixWorld();cam.updateProjectionMatrix();visualDirty=true;
 }
-function physicsState(text){setText($('physicsState'),text);const held=String(text.startsWith('Segurando'));if($('physicsHud').dataset.held!==held)$('physicsHud').dataset.held=held}
+function physicsState(text){setText($('physicsState'),text);if(!text.startsWith('Falha'))$('physicsState').removeAttribute('title');const held=String(text.startsWith('Segurando'));if($('physicsHud').dataset.held!==held)$('physicsHud').dataset.held=held}
 async function ensurePhysics(){
  if(physicalLab||physicsLoading||physicsFailed)return;
  physicsLoading=true;physicsState('Carregando física…');
@@ -2236,7 +2236,7 @@ function loop(now) {
       if(physicalLab&&!physicsFailed){
        const inputs=running?voxelHands.flatMap(r=>{const hand=tracked.find(h=>h.slot===r.slot&&now-h.lastSeen<=physicalGraceMs());return hand&&r.id===hand.id&&r.ready&&r.alpha>.9?[{slot:r.slot,id:hand.id,points:r.points,sample:hand.captureTime,stale:!!hand.missing||now-hand.lastSeen>Math.max(90,samplePeriod*1.35)}]:[]}):[];
        try{physicsState(physicalLab.update(dt,inputs))}
-       catch(e){physicsFailed=true;console.error('Falha na simulação física',e);physicsState('Falha na simulação. Redefina a cena.')}
+       catch(e){physicsFailed=true;console.error('Falha na simulação física',e);physicsState('Falha na simulação. Redefina a cena.');$('physicsState').title=String(e?.message||e)}
       }
       renderPhysicalHands();
     }
